@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Kısıtlanmış çizgi -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M3,17 L21,17"/>
+    <!-- Yatay kısıtlama ikonu (bracket) — silinecek olan -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M8,9 L16,9 M8,7 L8,11 M16,7 L16,11"/>
+    <!-- İkonu çapraz kesen silme işareti -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M6,12 L18,4"/>
+</vector>

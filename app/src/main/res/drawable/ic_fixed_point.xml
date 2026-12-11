@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Ankraj/konum iğnesi (pin) ana hatları -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M12,2 C8.5,2 5.5,4.9 5.5,8.5 C5.5,13.5 12,21.5 12,21.5 C12,21.5 18.5,13.5 18.5,8.5 C18.5,4.9 15.5,2 12,2 Z"/>
+    <!-- İğnenin başındaki dolu nokta -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,6.3 A2.2,2.2 0 1,1 11.99,6.3 Z"/>
+</vector>

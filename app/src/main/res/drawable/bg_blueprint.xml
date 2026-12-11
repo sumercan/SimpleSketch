@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="270"
+                android:startColor="@color/sketch_bg_top"
+                android:centerColor="@color/sketch_bg"
+                android:endColor="@color/sketch_bg" />
+        </shape>
+    </item>
+    <!-- Blueprint dokusu: tekrarlayan ince ızgara -->
+    <item>
+        <bitmap
+            android:src="@drawable/grid_tile"
+            android:gravity="top|left"
+            android:tileMode="repeat" />
+    </item>
+</layer-list>

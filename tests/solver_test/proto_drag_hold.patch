@@ -1,0 +1,219 @@
+diff --git a/app/src/main/cpp/ShapeBox.h b/app/src/main/cpp/ShapeBox.h
+index bc82684..1259ac7 100644
+--- a/app/src/main/cpp/ShapeBox.h
++++ b/app/src/main/cpp/ShapeBox.h
+@@ -214,6 +214,25 @@ public:
+     float     hostTrackX = 0.0f, hostTrackY = 0.0f;
+     bool      hostTrackValid = false;
+ 
++    // PROTOTİP (2026-11-15) — "strok dışı tutma" (ConstraintSolver::dragHoldEnabled; varsayılan
++    // KAPALI). Parmak erişilebilir kümenin dışına taşınca sonraki kareler, mekanizmanın parmağı en son
++    // İZLEDİĞİ durumdan ("çapa") çözülür. Jest başında holdValid = holdActive = false yapılmalı.
++    bool      holdValid = false, holdActive = false;
++    Shape*    holdShape = nullptr;          // çapanın ait olduğu sürüklenen şekil / parça
++    ShapeType holdPart  = NONE;
++    std::vector<Shape*> holdShapes;         // çapa anındaki alt-graf (sıra dahil)
++    std::vector<double> holdSnap;           // snapshotSubgraph(holdShapes) — çapa durumu
++    double    holdFingerX = 0.0, holdFingerY = 0.0, holdGap = 0.0;
++    // Çapa karesindeki izleme alanları (rijit kaydırma yamaları kare-kare fark kullanır).
++    Shape*    holdDragTrackShape = nullptr; ShapeType holdDragTrackPart = NONE;
++    float     holdDragTrackX = 0.0f, holdDragTrackY = 0.0f; bool holdDragTrackValid = false;
++    Shape*    holdHostTrackShape = nullptr; ShapeType holdHostTrackPart = NONE;
++    float     holdHostTrackX = 0.0f, holdHostTrackY = 0.0f; bool holdHostTrackValid = false;
++    // Son commit edilen karenin alt-graf görüntüsü: kareler arasında BAŞKA bir şey geometriyi
++    // değiştirdiyse (ölçü düzenleme, undo, ayrı bir jest) çapa atılır.
++    std::vector<double> holdLastSnap;
++    size_t    holdConstraintCount = 0, holdGroupCount = 0;
++
+     // ── Undo/Redo geçmişi (mantık: storage/HistoryManager) ───────────────────
+     HistoryState history;
+ };
+diff --git a/app/src/main/cpp/constraints/solver/ConstraintSolver.cpp b/app/src/main/cpp/constraints/solver/ConstraintSolver.cpp
+index c6dda51..df2e718 100644
+--- a/app/src/main/cpp/constraints/solver/ConstraintSolver.cpp
++++ b/app/src/main/cpp/constraints/solver/ConstraintSolver.cpp
+@@ -2066,6 +2066,71 @@ double ConstraintSolver::recalculateAll(ShapeBox* box) {
+     return worst;
+ }
+ 
++// ── PROTOTİP (2026-11-15): "strok dışı tutma" (drag hold) ───────────────────────────────────
++// Parmak erişilebilir kümenin dışına taşıp mekanizma parmağı izleyemez olunca sonraki kareler bir
++// önceki (ölü noktada salınan) kareden DEĞİL, mekanizmanın parmağı en son İZLEDİĞİ durumdan
++// ("çapa") başlatılarak çözülür. Varsayılan KAPALI; kapalıyken aşağıdaki hiçbir şey çalışmaz.
++bool ConstraintSolver::dragHoldEnabled = false;
++bool ConstraintSolver::dragHoldRawFinger = false;
++double ConstraintSolver::dragHoldTrackFactor = 0.5;
++
++// Tutmanın desteklendiği parçalar: grip'ler ve öteleme gövdeleri (yarıçap jestleri BODY_RING /
++// BODY_ELLIPSE hariç — onlarda "parmak noktası" konum değil yarıçap).
++static bool holdIsTranslationBody(ShapeType part) {
++    return part == BODY_LINE || part == BODY_ARC || part == BODY_POINT;
++}
++static bool holdSupported(ShapeType part) {
++    return part != NONE && part != BODY_RING && part != BODY_ELLIPSE;
++}
++// Parmak noktası: gövde sürüklemesinde gövdenin referans noktası, grip'te grip'in konumu.
++static bool holdFingerPoint(ShapeBox* box, Shape* s, ShapeType part, double& x, double& y) {
++    if (holdIsTranslationBody(part)) return bodyDragReference(box, s, part, x, y);
++    return box->getGripPosition(s, part, x, y);
++}
++// Kareler arasında alt-grafın sürüklenen şekil DIŞINDAKİ kanalları son commit'le aynı mı?
++static bool holdOthersUnchanged(const std::vector<Shape*>& sub, Shape* moved,
++                                const std::vector<double>& now, const std::vector<double>& last) {
++    if (now.size() != last.size()) return false;
++    size_t k = 0;
++    for (Shape* s : sub) {
++        const int n = ConstraintSolver::channelCountFor(s);
++        if (s != moved)
++            for (int c = 0; c < n; ++c)
++                if (std::fabs(now[k + c] - last[k + c]) > 1e-9 * (1.0 + std::fabs(last[k + c]))) return false;
++        k += (size_t)n;
++    }
++    return true;
++}
++// Kabul edilen karenin sınıflandırılması (bkz. ShapeBox::hold*).
++static void holdClassifyAccepted(ShapeBox* box, Shape* movedShape, ShapeType draggedPart,
++                                 const std::vector<Shape*>& frameSub, double fx, double fy, bool fValid) {
++    double gx = fx, gy = fy;
++    if (!fValid || !holdFingerPoint(box, movedShape, draggedPart, gx, gy)) {
++        box->holdValid = false; box->holdActive = false; return;
++    }
++    const double gap = std::hypot(fx - gx, fy - gy);
++    const bool tracking = !box->holdValid ||
++        gap <= box->holdGap + ConstraintSolver::dragHoldTrackFactor * std::hypot(fx - box->holdFingerX, fy - box->holdFingerY);
++    const std::vector<double> snap = ConstraintSolver::snapshotSubgraph(frameSub);
++    if (tracking) {
++        box->holdValid = true; box->holdActive = false;
++        box->holdShape = movedShape; box->holdPart = draggedPart;
++        box->holdShapes = frameSub; box->holdSnap = snap;
++        box->holdFingerX = fx; box->holdFingerY = fy; box->holdGap = gap;
++        box->holdDragTrackShape = box->dragTrackShape; box->holdDragTrackPart = box->dragTrackPart;
++        box->holdDragTrackX = box->dragTrackX; box->holdDragTrackY = box->dragTrackY;
++        box->holdDragTrackValid = box->dragTrackValid;
++        box->holdHostTrackShape = box->hostTrackShape; box->holdHostTrackPart = box->hostTrackPart;
++        box->holdHostTrackX = box->hostTrackX; box->holdHostTrackY = box->hostTrackY;
++        box->holdHostTrackValid = box->hostTrackValid;
++    } else {
++        box->holdActive = true;     // çapa DEĞİŞMEZ; sonuç yine commit edildi
++    }
++    box->holdLastSnap = snap;
++    box->holdConstraintCount = box->geometricConstraints.size();
++    box->holdGroupCount = box->coincidentGroups.size();
++}
++
+ bool ConstraintSolver::enforceConstraintsStrict(ShapeBox* box, Shape* movedShape, ShapeType draggedPart) {
+     if (!box) return true;
+     box->pendingConstraintWarning.clear();
+@@ -2096,9 +2161,46 @@ bool ConstraintSolver::enforceConstraintsStrict(ShapeBox* box, Shape* movedShape
+     std::vector<Shape*> frameSub;
+     collectSubgraph(box, movedShape, frameSub);
+     const std::vector<double> frameSnap = snapshotSubgraph(frameSub);
++    // PROTOTİP — strok dışı tutma (kapalıyken bu blok ve aşağıdaki hold* satırları hiç çalışmaz).
++    const bool holdOn = dragHoldEnabled && movedShape && holdSupported(draggedPart);
++    double holdRawX = 0.0, holdRawY = 0.0;   // çağıranın uyguladığı ham parmak hedefi (izdüşümsüz)
++    const bool holdRawValid = holdOn && holdFingerPoint(box, movedShape, draggedPart, holdRawX, holdRawY);
++    if (holdOn) {
++        const bool keep = box->holdValid && box->holdShape == movedShape && box->holdPart == draggedPart &&
++            box->holdShapes == frameSub && box->holdConstraintCount == box->geometricConstraints.size() &&
++            box->holdGroupCount == box->coincidentGroups.size() &&
++            holdOthersUnchanged(frameSub, movedShape, frameSnap, box->holdLastSnap);
++        if (!keep) { box->holdValid = false; box->holdActive = false; }
++        if (box->holdValid && box->holdActive) {
++            // Parmak hedefi (çağıranın uyguladığı) → alt-graf çapaya → hedef yeniden uygulanır.
++            const double rx = holdRawX, ry = holdRawY;
++            if (holdRawValid) {
++                restoreSubgraph(frameSub, box->holdSnap);
++                box->dragTrackShape = box->holdDragTrackShape; box->dragTrackPart = box->holdDragTrackPart;
++                box->dragTrackX = box->holdDragTrackX; box->dragTrackY = box->holdDragTrackY;
++                box->dragTrackValid = box->holdDragTrackValid;
++                box->hostTrackShape = box->holdHostTrackShape; box->hostTrackPart = box->holdHostTrackPart;
++                box->hostTrackX = box->holdHostTrackX; box->hostTrackY = box->holdHostTrackY;
++                box->hostTrackValid = box->holdHostTrackValid;
++                if (holdIsTranslationBody(draggedPart)) {
++                    double ax, ay;
++                    if (holdFingerPoint(box, movedShape, draggedPart, ax, ay))
++                        ShapeRepository::translateOneShapeBy(movedShape, rx - ax, ry - ay);
++                } else {
++                    movedShape->updateFromGrip(draggedPart, rx, ry, 0.0f, 0.0f);
++                }
++            } else {
++                box->holdValid = false; box->holdActive = false;
++            }
++        }
++    }
+     snapDraggedGripToPointOnShape(box, movedShape, draggedPart);
+     snapDraggedGripToSelfSymmetricAxis(box, movedShape, draggedPart);
+     rigidShiftPointOnShapeFollowers(box, movedShape, draggedPart);
++    // F: tasarımda izdüşümlerden SONRAKİ hedef (dragHoldRawFinger = false); ölçüm varyantı: ham hedef.
++    double holdFx = holdRawX, holdFy = holdRawY;
++    const bool holdFValid = holdOn && (dragHoldRawFinger ? holdRawValid
++                                                         : holdFingerPoint(box, movedShape, draggedPart, holdFx, holdFy));
+     ConstraintSystem sys;
+     double residualNorm = solveConstraints(box, movedShape, movedShape, false, draggedPart, sys, true);
+     // Eşiğin ALTINDA kalmak "oturdu" DEMEK DEĞİLDİR — bkz. kDragConvergedRatio.
+@@ -2109,9 +2211,15 @@ bool ConstraintSolver::enforceConstraintsStrict(ShapeBox* box, Shape* movedShape
+     const bool firstPassUsable = (residualNorm <= kConstraintConflictThreshold);
+     if (firstPassUsable) {
+         if (!sys.indexOf.empty()) commitConstraintSystem(sys);
+-        if (dragFirstPassConverged(residualNorm, sys)) return true;
++        if (dragFirstPassConverged(residualNorm, sys)) {
++            if (holdOn) holdClassifyAccepted(box, movedShape, draggedPart, frameSub, holdFx, holdFy, holdFValid);
++            return true;
++        }
++    }
++    if (dragSecondPass(box, movedShape, draggedPart)) {
++        if (holdOn) holdClassifyAccepted(box, movedShape, draggedPart, frameSub, holdFx, holdFy, holdFValid);
++        return true;
+     }
+-    if (dragSecondPass(box, movedShape, draggedPart)) return true;
+     // İki faz da oturmadı. Eskiden birinci fazın sonucu (artık ≤ 1.0) kabul ediliyordu; cilalama
+     // erişilebilir her kareyi tam çözdüğü için buraya düşen kare kısıtları bozar — REDDEDİLİR
+     // (çağıran sürüklenen şekli geri alır, sapma sıfır). Uyarı yalnız birinci faz bile
+diff --git a/app/src/main/cpp/constraints/solver/ConstraintSolver.h b/app/src/main/cpp/constraints/solver/ConstraintSolver.h
+index e2b0507..4aca826 100644
+--- a/app/src/main/cpp/constraints/solver/ConstraintSolver.h
++++ b/app/src/main/cpp/constraints/solver/ConstraintSolver.h
+@@ -552,6 +552,11 @@ public:
+ 
+     static void enforceConstraints(ShapeBox* box, Shape* movedShape, ShapeType draggedPart = NONE);
+     static bool enforceConstraintsStrict(ShapeBox* box, Shape* movedShape, ShapeType draggedPart = NONE);
++    // PROTOTİP: "strok dışı tutma" (bkz. ShapeBox::hold*). Varsayılan KAPALI; kapalıyken
++    // enforceConstraintsStrict bugünküyle bit düzeyinde aynı.
++    static bool dragHoldEnabled;
++    static bool dragHoldRawFinger;   // ölçüm varyantı: F = izdüşüm ÖNCESİ ham parmak hedefi
++    static double dragHoldTrackFactor;   // İZLİYOR ⇔ gap ≤ holdGap + k·|F − holdFinger| (tasarım k = 0.5)
+ 
+     // Her şeklin Shape::isFullyConstrained bayrağını günceller: bağlı bileşen başına
+     // (collectSubgraph), hiçbir kanal donmadan (fixedShape=nullptr) kurulan Jacobian'ın
+diff --git a/app/src/main/cpp/input/InputHandler.cpp b/app/src/main/cpp/input/InputHandler.cpp
+index 5aa46e3..96c85d3 100644
+--- a/app/src/main/cpp/input/InputHandler.cpp
++++ b/app/src/main/cpp/input/InputHandler.cpp
+@@ -97,6 +97,7 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
+         // ve o karede şekil bir miktar kısalır (ölçüldü: 65.3 → 61.9, sonraki kareler
+         // tamamen sabit). Burada tohumlayınca ilk kare de rijit olur.
+         box->dragTrackValid = false;
++        box->holdValid = false; box->holdActive = false;   // strok dışı tutma (prototip) — jest başı
+         if (activeSelection.bShape != nullptr) {
+             Shape* ds = activeSelection.bShape->parent;
+             double gx, gy;
+diff --git a/tests/solver_test/main.cpp b/tests/solver_test/main.cpp
+index aac6fcb..a3e9aef 100644
+--- a/tests/solver_test/main.cpp
++++ b/tests/solver_test/main.cpp
+@@ -113,6 +113,7 @@ struct DeviceDrag {
+ static DeviceDrag deviceDragBegin(ShapeBox& box, Shape* s, ShapeType part, float wx, float wy) {
+     DeviceDrag d; d.box = &box; d.s = s; d.part = part;
+     box.dragTrackValid = false;
++    box.holdValid = false; box.holdActive = false;
+     double gx, gy;
+     if (box.getGripPosition(s, part, gx, gy)) {
+         box.dragTrackShape = s; box.dragTrackPart = part;
+@@ -18634,6 +18635,7 @@ static int claimNextTest(const char* path) {
+ 
+ int main(int argc, char** argv) {
+     bool times = false; const char* queue = nullptr;
++    if (const char* e = getenv("SS_DRAGHOLD")) { ConstraintSolver::dragHoldEnabled = (*e == '1' || *e == '2'); ConstraintSolver::dragHoldRawFinger = (*e == '2'); if (const char* k = getenv("SS_HOLDK")) ConstraintSolver::dragHoldTrackFactor = atof(k); }
+     for (int a = 1; a < argc; ++a) {
+         if (std::string(argv[a]) == "--times") times = true;
+         else if (std::string(argv[a]) == "--queue" && a + 1 < argc) queue = argv[++a];

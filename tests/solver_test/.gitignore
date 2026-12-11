@@ -1,0 +1,7 @@
+test_solver
+test_solver_asan
+.obj/
+test_solver_proto
+test_solver_cov
+test_solver_prof
+gmon.out

@@ -1,0 +1,1596 @@
+package com.ms.simplesketch
+
+import android.content.Intent
+import android.net.Uri
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.text.method.DigitsKeyListener
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.content.ContextCompat
+import com.google.android.material.bottomappbar.BottomAppBar
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.util.Locale
+
+
+class MainActivity : AppCompatActivity() {
+
+    private companion object {
+        // ISKALANAN dokunuş moddan ÇIKARMAYAN modlar. Bunlarda arka arkaya işlem yapmak
+        // olağandır: 2=Çizim, 3=Seç, 17=Kırp, 18=Kısıtlama Sil, 19=Uzat, 21=Yuvarlat,
+        // 22=Pah, 23=Öteleme, 24=Aynala, 25=Dizi, 26=Döndür, 27=Ölçekle, 32=Simetri.
+        // (Dizi/Döndür/Ölçekle'de İKİNCİ dokunuş kasıtlı olarak boş alana yapılabiliyor;
+        // Simetri ÜÇ adımlı, eksene uzanırken bir ıskalama iki seçimi birden çöpe atardı.)
+        // Ölçü modları (Uzunluk/Yarıçap/Açı/Mesafe) bilinçli olarak TEK KULLANIMLIK.
+        val STICKY_MODES = setOf(2, 3, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 32)
+        // Çokgen kenar sayısı üst sınırı — native PolygonDrawTool::kMaxSides ile aynı.
+        const val MAX_POLYGON_SIDES = 64
+        // Periyodik otomatik kayıt aralığı (kullanıcı isteği: 60 sn).
+        const val AUTOSAVE_INTERVAL_MS = 60_000L
+        // Mod/ikon geri bildirimi için toast süresi (ms). Toast'un kendi en kısa
+        // süresi ≈ 2 sn olduğundan bu süre dolunca cancel() ile erken kapatılıyor.
+        const val QUICK_TOAST_MS = 800L
+        // İki parmak DOKUNUŞU en fazla bu kadar sürebilir; daha uzunu artık
+        // yakınlaştırma jesti sayılır. (Sistemin tek-parmak tap eşiği 180 ms,
+        // iki parmağın yere inmesi için biraz daha cömert davranılıyor.)
+        const val TWO_FINGER_TAP_MS = 300L
+
+        const val STATE_PROJECT_URI = "current_project_uri"
+        const val STATE_DRAFT_WRITABLE = "draft_writable"
+
+        // Native sahne (g_shapeBox) SÜREÇ boyunca yaşar, Activity'den bağımsız.
+        // Activity yeniden yaratıldığında (karanlık mod, dil değişikliği…) bu true ise
+        // sahne hâlâ bellekte demektir ve yeniden YÜKLENMEMELİ; false ise süreç
+        // öldürülmüş ve yeniden başlatılmıştır, sahne diskten geri getirilir.
+        var sceneInMemory = false
+    }
+
+    private lateinit var glSurfaceView: GLSurfaceView
+    private val nativeLib = NativeLib()
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private lateinit var shapeSelector: ToolStrip
+    private lateinit var constraintSelector: ToolStrip
+    private lateinit var dimensionSelector: ToolStrip
+    private lateinit var editSelector: ToolStrip
+    private lateinit var propertiesPanel: TextView
+    // Kısıtlama Listesi paneli (sağdan açılan çekmece) — bkz. setupConstraintListPanel
+    private lateinit var constraintListPanel: LinearLayout
+    private lateinit var constraintListRows: LinearLayout
+    private lateinit var constraintListEmpty: TextView
+    // @Volatile: arayüz durumu GL thread'inden de okunuyor (bkz. pushUiStateToNative)
+    @Volatile private var currentMode = 3  // Varsayılan: SELECT
+    // Şeritlerdeki (kısıtlama/ölçü/düzenleme) mor vurgulu ARAÇ düğmesi ve ait olduğu mod.
+    // Mod başka bir şeye geçince yalnız bu düğme beyaza döner (bkz. syncToolHighlight);
+    // Snap/Izgara/Ortho/Yardımcı toggle'larına dokunulmaz.
+    private var activeToolButton: ImageButton? = null
+    private var activeToolMode = -1
+    // ── İki parmak DOKUNUŞU ile moddan çıkma ────────────────────────────────
+    // Pinch-zoom moddan bağımsız HER ZAMAN aktif olduğu için "ikinci parmak indi"
+    // tek başına yeterli bir sinyal DEĞİL — yakınlaştırırken moddan çıkılmamalı.
+    // Bu yüzden dokunuş ile yakınlaştırma ayrıştırılıyor: iki parmak kısa sürede,
+    // kayda değer bir hareket olmadan kalkarsa DOKUNUŞ sayılır.
+    private var twoFingerTapPossible = false
+    private var twoFingerDownTime = 0L
+    private val twoFingerStart = FloatArray(4)  // x0, y0, x1, y1
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop.toFloat() }
+
+    private var activeToast: Toast? = null
+    private val toastHandler = Handler(Looper.getMainLooper())
+
+    // Periyodik otomatik kayıt (kullanıcı isteği 2026-11-03). Eskiden yalnızca onPause'da
+    // yazılıyordu: uygulama ön plandayken çöker ya da öldürülürse son çalışma kayboluyordu
+    // (emülatörde görüldü). Yalnızca ön plandayken çalışır (onResume → onPause); arka
+    // planda onPause zaten yazmış olur. Değişiklik yoksa hiçbir şey yazılmaz.
+    private val autoSaveHandler = Handler(Looper.getMainLooper())
+    private val periodicAutoSave = object : Runnable {
+        override fun run() {
+            pm.autoSave(quiet = true)
+            autoSaveHandler.postDelayed(this, AUTOSAVE_INTERVAL_MS)
+        }
+    }
+    private val dismissToast = Runnable { activeToast?.cancel() }
+    // Yardımcı (construction) geometri görünürlüğü — varsayılan AÇIK. Gizliyken
+    // yardımcı şekiller çizilmez, SEÇİLEMEZ ve snap hedefi olmaz; kısıtlamalar
+    // yürürlükte kalır (bkz. Shape::showConstruction).
+    @Volatile private var showConstruction = true
+    @Volatile private var snapEnabled = false
+    @Volatile private var gridEnabled = false
+    @Volatile private var orthoEnabled = false
+    // Çokgen aracının hatırladığı kenar sayısı — btnPolygon'a her dokunuşta önce
+    // bu değerle önceden doldurulmuş bir dialog açılır (bkz. setupShapeButtons).
+    @Volatile private var polygonSides = 3
+    // Seçili çizim aracı (DrawShape). Varsayılan Nokta: arayüz açılışta Nokta
+    // düğmesini seçili gösteriyor — eskiden native taraf ise Çizgi ile başlıyordu.
+    @Volatile private var drawShape = 0
+
+    // ── Ölçü etiketi: basılı tutup sürükleyerek konumlama + üzerine çift dokunarak
+    // değer düzenleme (bkz. setupTouchHandler). Yalnızca SELECT modunda, tek parmakla.
+    private var dimensionCandidateIndex = -1  // DOWN anında isabet eden geometricConstraints indeksi
+    private var dimensionDownX = 0f
+    private var dimensionDownY = 0f
+    private var draggingDimension = false
+    private var lastDimensionTapIndex = -1
+    private var lastDimensionTapTime = 0L
+    private val dimensionLongPressRunnable = Runnable {
+        if (dimensionCandidateIndex >= 0) {
+            nativeLib.beginDimensionDrag(dimensionCandidateIndex)
+            draggingDimension = true
+        }
+    }
+
+    private val pm by lazy { ProjectManager(this, nativeLib) }
+
+    // SAF: dosya oluştur (Kaydet / Farklı Kaydet)
+    private val saveFileLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri?.let {
+            contentResolver.takePersistableUriPermission(
+                it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            // Adsız çizim (taslak) bir dosyaya dönüşüyorsa taslak yuvası boşalır;
+            // yoksa açılış ekranındaki kart artık kayıtlı olan çizimi göstermeye devam ederdi.
+            val wasDraft = pm.currentProjectUri == null && pm.draftWritable
+            if (pm.saveToUri(it)) {
+                if (wasDraft) ProjectStore.deleteDraft(this)
+                pm.currentProjectUri = it
+                pm.addTrackedUri(it)
+                showToast("Kaydedildi")
+            }
+        }
+    }
+
+    // SAF: DXF dışa aktar (CAD/CAM için; proje dosyası değildir, geri açılmaz)
+    private val exportDxfLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/dxf")
+    ) { uri ->
+        uri?.let {
+            val ok = try {
+                contentResolver.openOutputStream(it, "wt")?.use { out ->
+                    out.write(nativeLib.exportDxf().toByteArray(Charsets.US_ASCII))
+                } != null
+            } catch (e: Exception) { false }
+            showToast(if (ok) "DXF dışa aktarıldı" else "DXF yazılamadı", quick = !ok)
+        }
+    }
+
+    // SAF: dosya aç
+    private val openFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            // Önce doğrula: geçersiz dosya (yanlış seçilmiş fotoğraf, bozuk JSON)
+            // mevcut proje yapılırsa otomatik kayıt onun ÜZERİNE yazardı.
+            if (!pm.loadFromUri(it)) {        // sadece veriyi depolar, GL çağrısı yok
+                showToast("Geçerli bir proje dosyası değil", quick = false)
+                return@let
+            }
+            contentResolver.takePersistableUriPermission(
+                it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            pm.currentProjectUri = it
+            pm.addTrackedUri(it)
+            glSurfaceView.requestRender()     // bir sonraki frame'de yüklenecek
+            showToast("Açıldı")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        setupGLSurface()
+        setupBottomBarLayout()
+        setupModeButtons()
+        setupShapeButtons()
+        setupConstraintButtons()
+        setupDimensionButtons()
+        setupEditButtons()
+        setupMenuButton()
+        setupConstraintListPanel()
+        setupBackHandling()
+        setupTouchHandler()
+        // Uzun basınca ikonun ne işe yaradığı (bkz. IconHelp). Panel ikonları yukarıda
+        // kodla eklendiği için en sonda.
+        for (root in listOf(findViewById<View>(R.id.bottomAppBar),
+                            shapeSelector, editSelector, constraintSelector, dimensionSelector)) {
+            IconHelp.attachAll(root)
+        }
+
+        pm.currentProjectUri = savedInstanceState?.getString(STATE_PROJECT_URI)?.let(Uri::parse)
+        pm.draftWritable = savedInstanceState?.getBoolean(STATE_DRAFT_WRITABLE, true) ?: true
+        when {
+            // İlk açılış: intent'teki proje (ya da boş tuval).
+            savedInstanceState == null -> loadFromIntent()
+            // Yeniden yaratıldı, süreç aynı: sahne zaten bellekte, DOKUNMA. Eskiden
+            // burada da loadFromIntent çalışıyordu — kaydedilmemiş yeni çizim
+            // siliniyor, "Farklı Kaydet"/"Temizle" sonrası İLK dosya geri geliyordu.
+            sceneInMemory -> Unit
+            // Süreç öldürülüp geri getirildi: onPause'un yazdığı son hali yükle.
+            else -> restoreAfterProcessDeath()
+        }
+        sceneInMemory = true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pm.currentProjectUri?.let { outState.putString(STATE_PROJECT_URI, it.toString()) }
+        outState.putBoolean(STATE_DRAFT_WRITABLE, pm.draftWritable)
+    }
+
+    // Döndürme Activity'yi yeniden YARATMAZ (manifest'te configChanges): GL yüzeyi
+    // yalnızca boyut değiştirir, geri alma geçmişi ve kamera korunur. Ekran
+    // genişliğine bağlı panel ölçüleri burada yeniden hesaplanır.
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyPanelLayout()
+    }
+
+    // Native renderer her yüzey oluşumunda varsayılan ayarlarla yeniden yaratılıyor.
+    // GL thread'inde, yeni renderer'a arayüzün o anki durumunu gönderir — aksi halde
+    // arayüz bir şey (Nokta aracı, Snap açık, yardımcı geometri gizli…), çizim başka
+    // bir şey yapardı.
+    private fun pushUiStateToNative() {
+        nativeLib.setDrawShape(drawShape)
+        nativeLib.setPolygonSides(polygonSides)
+        nativeLib.setSnapEnabled(snapEnabled)
+        nativeLib.setGridEnabled(gridEnabled)
+        nativeLib.setOrthoEnabled(orthoEnabled)
+        nativeLib.setShowConstruction(showConstruction)
+        nativeLib.setModeKeepSelection(currentMode)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        IconHelp.dismiss()
+        autoSaveHandler.removeCallbacks(periodicAutoSave)
+        pm.autoSave()
+        glSurfaceView.onPause()
+        // Ekrandan çıkılınca bekleyen toast/iptal geride kalmasın
+        toastHandler.removeCallbacks(dismissToast)
+        activeToast?.cancel()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glSurfaceView.onResume()
+        autoSaveHandler.removeCallbacks(periodicAutoSave)
+        autoSaveHandler.postDelayed(periodicAutoSave, AUTOSAVE_INTERVAL_MS)
+        BugReport.maybePromptAfterCrash(this, nativeLib::saveProject, nativeLib::markRecording)
+    }
+
+    // --- Setup ---
+
+    private fun setupGLSurface() {
+        glSurfaceView = findViewById(R.id.glSurfaceView)
+        glSurfaceView.setEGLContextClientVersion(3)
+        glSurfaceView.setPreserveEGLContextOnPause(true)
+        val myRenderer = MyGLRenderer(nativeLib, this) { pushUiStateToNative() }
+        glSurfaceView.setRenderer(myRenderer)
+        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        scaleDetector = ScaleGestureDetector(this, myRenderer)
+    }
+
+    private fun setupBottomBarLayout() {
+        shapeSelector = findViewById(R.id.shapeSelector)
+        constraintSelector = findViewById(R.id.constraintSelector)
+        dimensionSelector = findViewById(R.id.dimensionSelector)
+        editSelector = findViewById(R.id.editSelector)
+        propertiesPanel = findViewById(R.id.propertiesPanel)
+        constraintListPanel = findViewById(R.id.constraintListPanel)
+        constraintListRows  = findViewById(R.id.constraintListRows)
+        constraintListEmpty = findViewById(R.id.tvConstraintListEmpty)
+        applyPanelLayout()
+    }
+
+    private fun applyPanelLayout() {
+        val bottomAppBar = findViewById<BottomAppBar>(R.id.bottomAppBar)
+        bottomAppBar.post {
+            val barHeight = bottomAppBar.height
+            (shapeSelector.layoutParams as CoordinatorLayout.LayoutParams)
+                .also { it.bottomMargin = barHeight; shapeSelector.layoutParams = it }
+            (constraintSelector.layoutParams as CoordinatorLayout.LayoutParams)
+                .also { it.bottomMargin = barHeight; constraintSelector.layoutParams = it }
+            (dimensionSelector.layoutParams as CoordinatorLayout.LayoutParams)
+                .also { it.bottomMargin = barHeight; dimensionSelector.layoutParams = it }
+            (editSelector.layoutParams as CoordinatorLayout.LayoutParams)
+                .also { it.bottomMargin = barHeight; editSelector.layoutParams = it }
+            // Liste paneli TAM YÜKSEKLİKTE ama alt çubuğun üstünde bitmeli; genişliği
+            // ekrana göre veriliyor (dar bir sabit dp, geniş tabletlerde komik dururdu).
+            (constraintListPanel.layoutParams as CoordinatorLayout.LayoutParams).also {
+                it.bottomMargin = barHeight
+                it.width = (resources.displayMetrics.widthPixels * 0.62f).toInt()
+                constraintListPanel.layoutParams = it
+            }
+        }
+    }
+
+    private fun setupModeButtons() {
+        // Draw: mode 2 + shapeSelector panelini aç/kapat
+        findViewById<ImageButton>(R.id.btnDraw).setOnClickListener {
+            setMode(2)
+            val isVisible = shapeSelector.visibility == View.VISIBLE
+            hidePanels()
+            if (!isVisible) shapeSelector.visibility = View.VISIBLE
+            setActiveButton(it as ImageButton)
+            showToast("Çizim")
+        }
+
+        // Intersection (Kısıtlamalar): constraintSelector panelini aç/kapat
+        findViewById<ImageButton>(R.id.btnIntersection).setOnClickListener {
+            val isVisible = constraintSelector.visibility == View.VISIBLE
+            hidePanels()
+            if (!isVisible) constraintSelector.visibility = View.VISIBLE
+            setActiveButton(it as ImageButton)
+            showToast("Kısıtlamalar")
+        }
+
+        // Boyutsal Kısıtlamalar: dimensionSelector panelini aç/kapat
+        findViewById<ImageButton>(R.id.btnDimension).setOnClickListener {
+            val isVisible = dimensionSelector.visibility == View.VISIBLE
+            hidePanels()
+            if (!isVisible) dimensionSelector.visibility = View.VISIBLE
+            setActiveButton(it as ImageButton)
+            showToast("Boyutsal Kısıtlamalar")
+        }
+
+        // Düzenleme Araçları: editSelector panelini aç/kapat
+        findViewById<ImageButton>(R.id.btnEdit).setOnClickListener {
+            val isVisible = editSelector.visibility == View.VISIBLE
+            hidePanels()
+            if (!isVisible) editSelector.visibility = View.VISIBLE
+            setActiveButton(it as ImageButton)
+            showToast("Düzenleme Araçları")
+        }
+    }
+
+    private fun setupEditButtons() {
+        // Kırp (mode 17) — bir şeklin, diğer şekillerle kesiştiği yerler arasında
+        // kalan parçasına dokununca o parça silinir. Kesişimi yoksa şeklin tamamı gider.
+        // DRAW gibi YAPIŞKAN bir mod: boş alana dokunmak moddan çıkarmaz, arka arkaya
+        // birçok kırpma yapılabilir (çıkmak için başka bir mod butonuna basılır).
+        addPanelButton(editSelector, R.drawable.ic_trim, "Kırp") {
+            setMode(17)
+            setActiveEditButton(it)
+        }
+        // Uzat (mode 19) — Kırp'ın tersi: bir şeklin dokunduğun UCA en yakın ucu,
+        // o yönde karşılaştığı ilk şekle kadar uzar. O yönde kesişen bir şekil yoksa
+        // hiçbir şey olmaz (açıklayıcı bir mesaj gösterilir). Kırp gibi YAPIŞKAN mod.
+        addPanelButton(editSelector, R.drawable.ic_extend, "Uzat") {
+            setMode(19)
+            setActiveEditButton(it)
+        }
+        // Yuvarlat (mode 21) — sırayla iki ÇİZGİYE dokun, sonra yarıçapı gir.
+        // Dokunduğun TARAFLAR kalır (dört köşeden hangisinin yuvarlanacağını bu belirler);
+        // çizgiler teğet noktalarına kadar kırpılır ya da uzatılır. Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_fillet, "Yuvarlat") {
+            setMode(21)
+            setActiveEditButton(it)
+        }
+        // Pah (mode 22) — Yuvarlat ile birebir aynı akış (sırayla iki ÇİZGİYE dokun,
+        // sonra mesafeyi gir), sadece köşeye yay yerine düz bir kesme çizgisi konur.
+        // Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_chamfer, "Pah") {
+            setMode(22)
+            setActiveEditButton(it)
+        }
+        // Öteleme (mode 23) — TEK bir çizgi/yay/halka gövdesine dokun, sonra mesafeyi
+        // gir; dokunulan TARAF (Line'da hangi yön, Arc/Ring'de içeri/dışarı) belirler.
+        // Orijinal şekil değişmez, bağımsız paralel bir kopya eklenir. Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_offset, "Öteleme") {
+            setMode(23)
+            setActiveEditButton(it)
+        }
+        // Aynala (mode 24) — ÖNCE yansıtılacak şekle dokun, SONRA eksene: ya mevcut
+        // bir çizgiye, ya da X/Y eksenine. Değer dialogu yok, ikinci dokunuşta anında
+        // uygulanır. Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_mirror, "Aynala") {
+            setMode(24)
+            setActiveEditButton(it)
+        }
+        // Dizi (mode 25) — ÖNCE şekle dokun, SONRA herhangi bir ikinci dokunuş: bu
+        // ikisi arasındaki vektör art arda kopyalar arası ADIM'ı belirler. Ardından
+        // adet (toplam örnek sayısı) dialogu. Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_array, "Dizi") {
+            setMode(25)
+            setActiveEditButton(it)
+        }
+        // Döndür (mode 26) — ÖNCE şekle dokun, SONRA pivot noktasına (bir grip'e
+        // denk gelirse tam o konum kullanılır); ardından açı (derece, saat yönünün
+        // tersine) dialogu. Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_rotate, "Döndür") {
+            setMode(26)
+            setActiveEditButton(it)
+        }
+        // Ölçekle (mode 27) — Döndür ile aynı akış, dialogda açı yerine katsayı
+        // istenir. Yapışkan mod.
+        addPanelButton(editSelector, R.drawable.ic_scale, "Ölçekle") {
+            setMode(27)
+            setActiveEditButton(it)
+        }
+        // Kutu Seç (mode 28) — boş alanda sürükle, içine giren TÜM şekiller seçilir
+        // (mevcut seçim değişir). Ardından "Seçileni Sil" (menü) veya seçili
+        // şekillerden BİRİNİN gövdesinden tutup sürüklemek TÜMÜNÜ birlikte taşır.
+        // Yapışkan DEĞİL — bir kutu seçtikten sonra normalde SELECT'e dönülür
+        // (art arda kutu seçmek istiyorsa kullanıcı butona tekrar basar).
+        addPanelButton(editSelector, R.drawable.ic_box_select, "Kutu Seç") {
+            setMode(28)
+            setActiveEditButton(it)
+        }
+    }
+
+    private fun setupShapeButtons() {
+        listOf(
+            Triple(R.id.btnPoint, 0, "Nokta"),
+            Triple(R.id.btnLine,  1, "Çizgi"),
+            Triple(R.id.btnArc,   2, "Yay"),
+            Triple(R.id.btnRing,  3, "Halka"),
+            Triple(R.id.btnRect,  4, "Dikdörtgen"),
+            Triple(R.id.btnPolyline, 5, "Polyline"),
+            Triple(R.id.btnEllipse, 7, "Elips")
+        ).forEach { (btnId, shape, label) ->
+            findViewById<ImageButton>(btnId).setOnClickListener {
+                drawShape = shape
+                nativeLib.setDrawShape(shape)
+                setActiveShapeButton(it as ImageButton)
+                showToast(label)
+            }
+        }
+        setActiveShapeButton(findViewById(R.id.btnPoint))
+
+        // Çokgen — diğer şekil butonlarının AKSİNE dokunulunca doğrudan çizim moduna
+        // geçmez: ÖNCE kenar sayısı dialogu açılır (kullanıcı isteği — Array/Rotate/
+        // Scale'in "önce çiz, sonra değer sor" akışının TERSİ). Onaylanınca hem native
+        // tarafa (setPolygonSides) hem de rozet TextView'a (tvPolygonSides) yazılır.
+        findViewById<ImageButton>(R.id.btnPolygon).setOnClickListener {
+            showPolygonSidesDialog()
+        }
+    }
+
+    private fun showPolygonSidesDialog() {
+        // Koyu diyalog stili: görünümler diyaloğun temalı bağlamıyla, renkler paletten (SketchDialogs.kt).
+        val builder = SketchDialogs.builder(this)
+        val input = SketchDialogs.styleEditText(EditText(builder.context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(polygonSides.toString())
+            selectAll()
+        })
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val content = LinearLayout(builder.context).apply {
+            orientation = LinearLayout.VERTICAL   // alan diyalog genişliğinde
+            setPadding(pad, pad / 2, pad, 0); addView(input)
+        }
+        builder
+            .setTitle("Kenar Sayısı")
+            .setView(content)
+            .setPositiveButton("Tamam") { _, _ ->
+                val sides = input.text.toString().toIntOrNull()
+                if (sides == null || sides < 3) {
+                    showToast("En az 3 kenar gerekli", quick = false)
+                    return@setPositiveButton
+                }
+                if (sides > MAX_POLYGON_SIDES) {
+                    showToast("En fazla $MAX_POLYGON_SIDES kenar girilebilir", quick = false)
+                    return@setPositiveButton
+                }
+                polygonSides = sides
+                findViewById<TextView>(R.id.tvPolygonSides).text = sides.toString()
+                drawShape = 6
+                nativeLib.setPolygonSides(sides)
+                nativeLib.setDrawShape(6)
+                setActiveShapeButton(findViewById(R.id.btnPolygon))
+                showToast("Çokgen ($sides kenar)")
+            }
+            .setNegativeButton("İptal", null)
+            .showWithKeyboard(listOf(input))
+    }
+
+    private fun setupConstraintButtons() {
+        // Sıra (kullanıcı kararı 2026-11-13): en sık kullanılan Çakışık başta; kısıtlama
+        // araçları önce, görünüm/yakalama anahtarları (Yardımcı/Snap/Izgara/Ortho) sonda.
+        // Eş Merkezli düğmesi (mode 30) KALDIRILDI — iki daire merkezini Çakışık ile
+        // birleştirmek aynı kısıtı verir; mevcut Eş Merkezli kısıtları listede kalır.
+        // Çakışık (mode 20) — birleşik araç (2026-11-13, kullanıcı kararı): ayrı
+        // "Çakışık Nokta" düğmesi (mode 6) kaldırıldı, ikon "nokta şekil üzerinde"
+        // ikonu. Önce bir NOKTA, sonra hedef: başka bir nokta → çakışık; eksen/orijin →
+        // ona çakışık; bir şeklin gövdesi → nokta o şeklin üzerinde (gövde boyunca
+        // serbest). Ayrıntı: ModeDispatcher::handlePointOnShapeMode.
+        addConstraintButton(R.drawable.ic_point_on_shape, "Çakışık") {
+            setMode(20)
+            setActiveConstraintButton(it)
+        }
+        // Kesişim: uygulanmış (mode 5)
+        addConstraintButton(R.drawable.ic_intersection, "Kesişim") {
+            setMode(5)
+            setActiveConstraintButton(it)
+        }
+        // Teğet kısıtlama (mode 11)
+        addConstraintButton(R.drawable.ic_tangent, "Teğet") {
+            setMode(11)
+            setActiveConstraintButton(it)
+        }
+        // Yatay kısıtlama (mode 7)
+        addConstraintButton(R.drawable.ic_horizontal, "Yatay") {
+            setMode(7)
+            setActiveConstraintButton(it)
+        }
+        // Dikey kısıtlama (mode 8)
+        addConstraintButton(R.drawable.ic_vertical, "Dikey") {
+            setMode(8)
+            setActiveConstraintButton(it)
+        }
+        // Paralel kısıtlama (mode 9)
+        addConstraintButton(R.drawable.ic_parallel, "Paralel") {
+            setMode(9)
+            setActiveConstraintButton(it)
+        }
+        // Eş Uzunluk kısıtlama (mode 10): iki çizgi → boylar; iki daire/yay → yarıçaplar;
+        // çizgi + daire/yay kabul edilmez. Ayrı Eş Yarıçap düğmesi (mode 29) KALDIRILDI
+        // (kullanıcı kararı 2026-11-12); mevcut Eş Yarıçap kısıtları listede görünmeye devam eder.
+        addConstraintButton(R.drawable.ic_equal_length, "Eş Uzunluk") {
+            setMode(10)
+            setActiveConstraintButton(it)
+        }
+        // Simetri (mode 32) — ÜÇ adım: nokta → nokta → eksen (bir çizgi ya da X/Y).
+        // Aynala'dan farkı: kopya üretmez, CANLI bir kısıtlama kurar (biri
+        // sürüklenince öteki aynada takip eder).
+        addConstraintButton(R.drawable.ic_symmetric, "Simetri") {
+            setMode(32)
+            setActiveConstraintButton(it)
+        }
+        // Sabit Nokta kısıtlama (mode 31) — bir grip'e (uç/merkez) dokun, X/Y dialogu
+        // açılır (mevcut konumla önceden dolu), onaylanınca o koordinata kilitlenir
+        addConstraintButton(R.drawable.ic_fixed_point, "Sabit Nokta") {
+            setMode(31)
+            setActiveConstraintButton(it)
+        }
+        // Kısıtlama Sil (mode 18) — ekrandaki kısıtlama İKONUNA dokunmak o kısıtlamayı
+        // kaldırır (şekli değil). Çakışıklık ikonuna dokunmak o noktadaki çakışıklığın
+        // TAMAMINI çözer. Kırp gibi YAPIŞKAN bir mod: boş alana dokunmak moddan çıkarmaz.
+        addConstraintButton(R.drawable.ic_delete_constraint, "Kısıtlama Sil") {
+            setMode(18)
+            setActiveConstraintButton(it)
+        }
+        // Yardımcı Göster/Gizle toggle — Snap/Izgara toggle'larıyla aynı desen.
+        // queueEvent: setShowConstruction gizlenen şekillerin SEÇİMİNİ de temizliyor,
+        // yani box->shapes'e yazıyor; GL thread'inde yapılmalı (toggleConstructionSelected
+        // ile aynı gerekçe).
+        addConstraintButton(R.drawable.ic_show_construction, "Yardımcı Göster/Gizle", autoToast = false) {
+            showConstruction = !showConstruction
+            glSurfaceView.queueEvent {
+                nativeLib.setShowConstruction(showConstruction)
+                glSurfaceView.requestRender()
+            }
+            val color = if (showConstruction)
+                ContextCompat.getColor(this, R.color.purple_500)
+            else
+                ContextCompat.getColor(this, android.R.color.white)
+            it.setColorFilter(color)
+            showToast(if (showConstruction) "Yardımcı geometri gösteriliyor" else "Yardımcı geometri gizlendi")
+        }.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
+        // Snap toggle
+        addConstraintButton(R.drawable.ic_snap, "Snap", autoToast = false) {
+            snapEnabled = !snapEnabled
+            nativeLib.setSnapEnabled(snapEnabled)
+            it.setColorFilter(
+                ContextCompat.getColor(this,
+                    if (snapEnabled) R.color.purple_500 else android.R.color.white)
+            )
+            showToast(if (snapEnabled) "Snap etkin" else "Snap devre dışı")
+        }
+        // Izgara toggle — hem ekranda ızgara çizimi hem ızgaraya yapışma birlikte
+        // açılır/kapanır (Snap butonuyla aynı tek-toggle deseni)
+        addConstraintButton(R.drawable.ic_grid, "Izgara", autoToast = false) {
+            gridEnabled = !gridEnabled
+            nativeLib.setGridEnabled(gridEnabled)
+            it.setColorFilter(
+                ContextCompat.getColor(this,
+                    if (gridEnabled) R.color.purple_500 else android.R.color.white)
+            )
+            showToast(if (gridEnabled) "Izgara etkin" else "Izgara devre dışı")
+        }
+        // Ortho toggle — çizim sırasında ikinci nokta yatay/dikeye (90°) kilitlenir
+        addConstraintButton(R.drawable.ic_ortho, "Ortho", autoToast = false) {
+            orthoEnabled = !orthoEnabled
+            nativeLib.setOrthoEnabled(orthoEnabled)
+            it.setColorFilter(
+                ContextCompat.getColor(this,
+                    if (orthoEnabled) R.color.purple_500 else android.R.color.white)
+            )
+            showToast(if (orthoEnabled) "Ortho etkin" else "Ortho devre dışı")
+        }
+    }
+
+    private fun addConstraintButton(
+        iconRes: Int,
+        description: String,
+        autoToast: Boolean = true,
+        onClick: (ImageButton) -> Unit
+    ) = addPanelButton(constraintSelector, iconRes, description, autoToast, onClick)
+
+    private fun addPanelButton(
+        panel: ToolStrip,
+        iconRes: Int,
+        description: String,
+        autoToast: Boolean = true,
+        onClick: (ImageButton) -> Unit
+    ): ImageButton {
+        val btn = ImageButton(this).apply {
+            // Genişliği ToolStrip verir (en az ToolStrip.MIN_SLOT_DP).
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT)
+            setImageResource(iconRes)
+            setColorFilter(ContextCompat.getColor(this@MainActivity, android.R.color.white))
+            contentDescription = description
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+        btn.setOnClickListener {
+            if (autoToast) showToast(description)
+            onClick(btn)
+        }
+        panel.row.addView(btn)
+        return btn
+    }
+
+    private fun setupDimensionButtons() {
+        // Uzunluk/Mesafe (mode 12) — çizgi gövdesine dokununca o çizginin uzunluğu,
+        // bir grip'e (nokta/uç/merkez) dokununca iki nokta (veya noktadan çizgiye
+        // dik) mesafesi sabitlenir
+        addPanelButton(dimensionSelector, R.drawable.ic_distance, "Mesafe") {
+            setMode(12)
+            setActiveDimensionButton(it)
+        }
+        // Yarıçap (mode 13) — Arc veya Ring
+        addPanelButton(dimensionSelector, R.drawable.ic_radius, "Yarıçap") {
+            setMode(13)
+            setActiveDimensionButton(it)
+        }
+        // Yatay Mesafe (mode 14)
+        addPanelButton(dimensionSelector, R.drawable.ic_distance_h, "Yatay Mesafe") {
+            setMode(14)
+            setActiveDimensionButton(it)
+        }
+        // Dikey Mesafe (mode 15)
+        addPanelButton(dimensionSelector, R.drawable.ic_distance_v, "Dikey Mesafe") {
+            setMode(15)
+            setActiveDimensionButton(it)
+        }
+        // Açı (mode 16) — iki çizginin gövdesine dokununca aralarındaki açı, bir
+        // çizginin gövdesine sonra bir eksene dokununca o eksene göre açısı, bir
+        // Arc'ın gövdesine tek dokunuşta yayın kendi (start->end) açısı sabitlenir
+        addPanelButton(dimensionSelector, R.drawable.ic_angle, "Açı") {
+            setMode(16)
+            setActiveDimensionButton(it)
+        }
+    }
+
+    private fun setupMenuButton() {
+        findViewById<ImageButton>(R.id.btnMenu).setOnClickListener { view ->
+            val popup = SketchDialogs.popupMenu(this, view)   // koyu menü, gece/gündüz bağımsız
+            // "Projeyi Sil" ve "Nasıl Kullanılır" BURADA DEĞİL (kullanıcı isteği
+            // 2026-09-03): silme açılış ekranındaki proje kartından yapılıyor
+            // (⋮ → Sil), rehber de açılış ekranındaki "?" düğmesinde.
+            listOf("Geri Al", "İleri Al", "Seçileni Sil", "Yardımcı Yap/Kapa", "Yeniden Hesapla",
+                   "Ekrana Sığdır",
+                   "Kaydet", "Farklı Kaydet", "DXF Dışa Aktar", "Aç", "Temizle", "Hata Bildir")
+                .forEach { popup.menu.add(it) }
+
+            popup.setOnMenuItemClickListener { item ->
+                when (item.title) {
+                    "Geri Al"      -> glSurfaceView.queueEvent { nativeLib.undoProject();    glSurfaceView.requestRender() }
+                    "İleri Al"     -> glSurfaceView.queueEvent { nativeLib.redoProject();    glSurfaceView.requestRender() }
+                    "Seçileni Sil" -> glSurfaceView.queueEvent { nativeLib.deleteSelected(); glSurfaceView.requestRender() }
+                    // Seçili şekil(ler)i normal/yardımcı (construction, FreeCAD'deki gibi
+                    // mavi) arasında TERS ÇEVİRİR — kısıtlama/çözücü davranışını etkilemez,
+                    // sadece render rengini değiştirir (bkz. Shape::isConstruction).
+                    "Yardımcı Yap/Kapa" -> glSurfaceView.queueEvent {
+                        nativeLib.toggleConstructionSelected(); glSurfaceView.requestRender()
+                    }
+                    // Sahnedeki tüm kısıtlamaları yeniden çözer. Sürükleme sırasında
+                    // her kare TEK bir çözücü çağrısı koştuğu için büyük/bağlı
+                    // eskizlerde küçük artıklar birikebiliyor; bu komut onları tek
+                    // seferde temizler (kullanıcı isteği, 2026-09-01).
+                    "Yeniden Hesapla" -> glSurfaceView.queueEvent {
+                        nativeLib.recalculateAll()
+                        glSurfaceView.requestRender()
+                        runOnUiThread { showToast("Yeniden hesaplandı") }
+                    }
+                    // Kamerayı çizimin tamamını gösterecek biçimde konumlandırır.
+                    // Dosya açılırken zaten otomatik yapılıyor (bkz. native-lib
+                    // onDrawFrame); bu komut kullanıcı kaydırıp yakınlaştırdıktan
+                    // sonra tek dokunuşla geri dönebilsin diye var.
+                    "Ekrana Sığdır" -> glSurfaceView.queueEvent {
+                        nativeLib.zoomToFit()
+                        glSurfaceView.requestRender()
+                    }
+                    "Kaydet" -> {
+                        val uri = pm.currentProjectUri
+                        if (uri != null) {
+                            if (pm.saveToUri(uri)) showToast("Kaydedildi")
+                        } else {
+                            saveFileLauncher.launch("cizim.json")
+                        }
+                    }
+                    "Farklı Kaydet" -> saveFileLauncher.launch(
+                        pm.getUriDisplayName(pm.currentProjectUri) ?: "cizim.json"
+                    )
+                    "DXF Dışa Aktar" -> exportDxfLauncher.launch(
+                        (pm.getUriDisplayName(pm.currentProjectUri)?.substringBeforeLast('.') ?: "cizim") + ".dxf"
+                    )
+                    "Aç"          -> openFileLauncher.launch(arrayOf("application/json", "*/*"))
+                    "Temizle" -> onClearRequested()
+                    "Hata Bildir" -> BugReport.showReportDialog(this, nativeLib::saveProject, nativeLib::markRecording)
+                }
+                true
+            }
+            popup.show()
+        }
+    }
+
+    private fun setupTouchHandler() {
+        glSurfaceView.setOnTouchListener { _, event ->
+            val action = event.actionMasked
+            // Oturum kaydı döndürmesi parmak ekrandayken yapılmaz (yarım jestle başlayan parça oynatılamaz): iniş
+            // native çağrısından ÖNCE, kalkış SONRA bildirilir — arada çizilen kare temkinli "parmak var" görür.
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN)
+                nativeLib.setTouchPointers(event.pointerCount)
+            // İki parmakla yakınlaştırma/uzaklaştırma moddan bağımsız her zaman aktif
+            scaleDetector.onTouchEvent(event)
+            when (action) {
+                MotionEvent.ACTION_DOWN -> {
+                    // Ölçü etiketine (Uzunluk/Yarıçap/Açı/Mesafe) dokunuldu mu? SELECT
+                    // modunda, isabet varsa bu dokunuş normal seçim/taşıma/kaydırmaya HİÇ
+                    // girmez — uzun-basma sürüklemeye, kısa dokunuş (x2) değer düzenlemeye
+                    // dönüşebilir (bkz. dimensionLongPressRunnable ve ACTION_UP dalı).
+                    dimensionCandidateIndex =
+                        if (currentMode == 3) nativeLib.hitTestDimensionAt(event.x, event.y) else -1
+                    if (dimensionCandidateIndex >= 0) {
+                        dimensionDownX = event.x; dimensionDownY = event.y
+                        toastHandler.postDelayed(
+                            dimensionLongPressRunnable,
+                            ViewConfiguration.getLongPressTimeout().toLong()
+                        )
+                    } else {
+                        nativeLib.handleTouch(0, event.x, event.y)
+                        // Ölçüm/kısıtlama modundayken boş alana dokunulduysa SELECT'e geç.
+                        // Hariç tutulanlar YAPIŞKAN modlar: 2=Çizim, 3=Seç, 17=Kırp,
+                        // 18=Kısıtlama Sil, 19=Uzat, 21=Yuvarlat, 22=Pah, 23=Öteleme,
+                        // 24=Aynala, 25=Dizi, 26=Döndür, 27=Ölçekle — bunlarda arka
+                        // arkaya işlem yapmak olağan, ıskalanan dokunuş moddan
+                        // çıkarmamalı. Dizi/Döndür/Ölçekle'de İKİNCİ dokunuş zaten
+                        // kasıtlı olarak boş alana yapılabiliyor — sticky olmasaydı
+                        // o dokunuş moddan çıkarırdı.
+                        // 32=Simetri de yapışkan: ÜÇ adımlı (nokta → nokta → eksen)
+                        // tek akış, uygulamadaki en uzunu. Eksene uzanırken yapılan
+                        // bir ıskalama İKİ bilinçli nokta seçimini birden çöpe atardı.
+                        // Eksen adımı Aynala'nınkiyle aynı, o da yapışkan.
+                        if (currentMode !in STICKY_MODES && nativeLib.wasLastTouchMiss()) {
+                            exitToSelectMode(notify = false)
+                        }
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // İkinci parmak indi: pinch-zoom başlıyor olabilir — yarım kalmış
+                    // tek-parmak çizim/taşıma/kaydırmayı iptal et, yanlışlıkla
+                    // dejenere bir şekil eklenmesin ya da bir şekil yanlış yere taşınmasın
+                    nativeLib.cancelActiveGesture()
+                    if (draggingDimension) nativeLib.endDimensionDrag()
+                    toastHandler.removeCallbacks(dimensionLongPressRunnable)
+                    dimensionCandidateIndex = -1
+                    draggingDimension = false
+                    // İki parmak dokunuşu olabilir mi? Üçüncü parmak inerse artık değil.
+                    twoFingerTapPossible = event.pointerCount == 2
+                    if (twoFingerTapPossible) {
+                        twoFingerDownTime = event.eventTime
+                        twoFingerStart[0] = event.getX(0); twoFingerStart[1] = event.getY(0)
+                        twoFingerStart[2] = event.getX(1); twoFingerStart[3] = event.getY(1)
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // Parmaklar kaydıysa bu bir dokunuş değil, yakınlaştırma jesti
+                    if (twoFingerTapPossible && twoFingersMovedBeyondSlop(event))
+                        twoFingerTapPossible = false
+                    if (draggingDimension) {
+                        if (event.pointerCount == 1) nativeLib.updateDimensionDrag(event.x, event.y)
+                    } else if (dimensionCandidateIndex >= 0) {
+                        // Uzun-basma henüz tetiklenmedi: parmak fazla kaydıysa aday düşer
+                        // (normal sürükleme/kaydırmaya DÖNÜŞMEZ — parmağını kaldırıp tekrar
+                        // dokunması yeterli, nadir bir durum için basit tutuldu).
+                        val dx = event.x - dimensionDownX; val dy = event.y - dimensionDownY
+                        if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                            toastHandler.removeCallbacks(dimensionLongPressRunnable)
+                            dimensionCandidateIndex = -1
+                        }
+                    } else if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                        nativeLib.handleTouch(2, event.x, event.y)
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP,
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> {
+                    if (draggingDimension) {
+                        nativeLib.endDimensionDrag()
+                        draggingDimension = false
+                        dimensionCandidateIndex = -1
+                    } else if (dimensionCandidateIndex >= 0) {
+                        toastHandler.removeCallbacks(dimensionLongPressRunnable)
+                        val idx = dimensionCandidateIndex
+                        dimensionCandidateIndex = -1
+                        // Kısa dokunuş (uzun-basma tetiklenmeden bırakıldı): aynı etikete
+                        // kısa süre içinde İKİNCİ kez dokunulduysa değer düzenleme dialogu aç.
+                        if (action != MotionEvent.ACTION_CANCEL &&
+                            idx == lastDimensionTapIndex &&
+                            event.eventTime - lastDimensionTapTime <= ViewConfiguration.getDoubleTapTimeout()
+                        ) {
+                            nativeLib.beginDimensionEdit(idx)
+                            checkPendingDimensionRequest()
+                            lastDimensionTapIndex = -1
+                        } else if (action != MotionEvent.ACTION_CANCEL) {
+                            lastDimensionTapIndex = idx
+                            lastDimensionTapTime = event.eventTime
+                        }
+                    } else if (action == MotionEvent.ACTION_CANCEL && currentMode == 2) {
+                        // Sistem dokunuşu ÇALDI (kenardan geri hareketi, bildirim perdesi,
+                        // gelen arama...). Çizim modunda yeni şekil parmak KALKINCA oluştuğu
+                        // için iptali "kalktı" saymak, parmağın o an bulunduğu yerde
+                        // istenmemiş bir şekil yaratıyordu (2026-11-04, emülatörde kenardan
+                        // başlayan bir çoklu çizgi sürüklemesi geri hareketini tetikledi ve
+                        // tuvale rastgele uçlu bir çizgi bıraktı). Yarım şekil OLUŞTURULMADAN
+                        // atılır; zaten oluşmuş çoklu çizgi segmentleri korunur.
+                        // Diğer modlarda (sürükleme vb.) iptal eskisi gibi "kalktı" sayılır:
+                        // şekil bulunduğu yerde bırakılır ve geri alma geçmişine yazılır.
+                        nativeLib.cancelActiveGesture()
+                        glSurfaceView.requestRender()
+                    } else {
+                        nativeLib.handleTouch(1, event.x, event.y)
+                        checkConstraintWarning()
+                        checkPendingDimensionRequest()
+                        checkPendingFixedPointRequest()
+                        checkSelectedShapeInfo()
+                        // Kutu Seç TEK KULLANIMLIK: bir kutu çizilip bırakılınca (seçim
+                        // native tarafta zaten uygulandı) otomatik SELECT'e dönülür —
+                        // kullanıcı hemen ardından seçtiği şekli/şekilleri sürükleyebilsin.
+                        // exitToSelectMode() KULLANILMAZ: o, nativeLib.setMode() üzerinden
+                        // gider ve setMode HER ZAMAN box->clearAllSelections() çağırır — bu,
+                        // kutu seçiminin AZ ÖNCE seçtiği şekilleri anında SİLERDİ (2026-08-25,
+                        // kullanıcı "hiçbir şey seçilmiyor" diye bildirdi). setModeKeepSelection
+                        // ile SADECE bu geçişte seçim korunuyor.
+                        if (action != MotionEvent.ACTION_CANCEL && currentMode == 28) {
+                            currentMode = 3
+                            nativeLib.setModeKeepSelection(3)
+                            hidePanels()
+                            clearActiveButton()
+                            syncToolHighlight()
+                        }
+                        // İki parmak kısa sürede ve kaymadan kalktı: DOKUNUŞ — moddan çık.
+                        // (İlk parmak kalkarken ACTION_POINTER_UP gelir, burada yakalanır.)
+                        if (action != MotionEvent.ACTION_CANCEL && twoFingerTapPossible &&
+                            event.eventTime - twoFingerDownTime <= TWO_FINGER_TAP_MS) {
+                            // Seçili şekiller: exitToSelectMode() zaten SELECT modundaysa
+                            // (en sık durum) hiçbir şey yapmadan döner, seçim temizlenmez —
+                            // bu yüzden ayrıca deselectAll() çağrılıyor.
+                            nativeLib.deselectAll()
+                            glSurfaceView.requestRender()
+                            exitToSelectMode()
+                        }
+                    }
+                    twoFingerTapPossible = false
+                }
+            }
+            when (action) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> nativeLib.setTouchPointers(0)
+                MotionEvent.ACTION_POINTER_UP -> nativeLib.setTouchPointers(event.pointerCount - 1)
+            }
+            true
+        }
+    }
+
+    // Kısıtlama çözücüsü (Teğet vb.) bir çelişki bildirdiyse Toast ile göster.
+    // İşlem GL thread'inde bir sonraki frame'de tamamlandığı için kısa bir gecikmeyle sorulur.
+    private fun checkConstraintWarning(delayMs: Long = 60) {
+        glSurfaceView.postDelayed({
+            val warning = nativeLib.getConstraintWarning()
+            if (warning.isNotEmpty()) showToast(warning, quick = false)
+        }, delayMs)
+    }
+
+    // Değer dialogu "Uygula": bu bir dokunuş olayı DEĞİL, yani parmak-kalktı yolundaki
+    // checkConstraintWarning hiç koşmuyordu — reddedilen bir ölçünün uyarısı ancak bir
+    // SONRAKİ dokunuşta, bağlamından kopuk çıkıyordu (2026-11-07, L braket). İşlem GL
+    // thread'inde bir sonraki karede koşar ve ölçü değişimi birkaç yeniden-hesaplama turu
+    // sürebildiği için iki kez sorulur (ilk soru boş dönerse ikincisi yakalar).
+    private fun afterValueDialogApplied() {
+        glSurfaceView.requestRender()
+        checkConstraintWarning(60)
+        checkConstraintWarning(400)
+        // Seçili şeklin Özellikler paneli de tazelenir: ölçü değişimi seçili şekli DOLAYLI
+        // olarak da değiştirebilir (2026-11-15, planet dişli: güneş 20 → 24 olunca seçili
+        // planetin paneli eski "Yarıçap: 10.000"da kalıyordu, bir sonraki dokunuşa dek).
+        checkSelectedShapeInfo(60)
+        checkSelectedShapeInfo(400)
+    }
+
+    // Özellikler paneli: TAM OLARAK bir şekil seçiliyken koordinatlarını gösterir
+    // (salt-okunur). checkConstraintWarning ile aynı gecikme deseni — seçim durumu
+    // dokunuş anında değişmiş olabilir, bir sonraki karede kesinleşir.
+    private fun checkSelectedShapeInfo(delayMs: Long = 60) {
+        glSurfaceView.postDelayed({
+            val info = nativeLib.getSelectedShapeInfo()
+            if (info.isNotEmpty()) {
+                propertiesPanel.text = info
+                propertiesPanel.visibility = View.VISIBLE
+            } else {
+                propertiesPanel.visibility = View.GONE
+            }
+        }, delayMs)
+    }
+
+    // Boyutsal kısıtlama seçimi (Uzunluk/Yarıçap/Mesafe) tamamlandıysa native taraf
+    // bir değer bekliyordur — mevcut ölçüyle önceden doldurulmuş bir dialog açılır.
+    // checkConstraintWarning ile aynı gecikme deseni (asıl işlem GL thread'inde
+    // bir sonraki karede tamamlanıyor).
+    private fun checkPendingDimensionRequest() {
+        glSurfaceView.postDelayed({
+            if (!nativeLib.hasPendingDimensionRequest()) return@postDelayed
+            val defaultValue = nativeLib.getPendingDimensionDefaultValue()
+            showDimensionValueDialog(defaultValue)
+        }, 60)
+    }
+
+    // ÖN-DOLDURMA HANE SAYISI: C++ tarafındaki `kDisplayDecimals` (utils/DisplayFormat.h)
+    // ile AYNI olmalı — burası bir gösterim değil, bir GİRİŞ: kullanıcı değeri
+    // düzeltmeden "Uygula"ya basarsa kutuda yazan sayı ölçünün YENİ değeri olur.
+    // `%.2f` iken 12.345 uzunluğundaki bir çizgiye ölçü verilirken kutu "12.35"
+    // gösteriyor ve onay sessizce 5 mikronluk bir kayma yazıyordu (2026-09-03,
+    // CNC hassasiyeti isteği).
+    // Ondalık giriş: "." ve "," İKİSİ de, cihaz dili ne olursa olsun. TYPE_NUMBER_FLAG_DECIMAL
+    // yalnızca dilin KENDİ ondalık işaretini geçiriyor: İngilizce dilli cihazda "," SESSİZCE
+    // düşüyor ve "123,456" → 123456 oluyordu (1000 kat büyük ölçü — emülatörde görüldü,
+    // 2026-11-03); Türkçe dilli cihazda "." için aynısı olur. Süzgeç elle veriliyor,
+    // setRawInputType ise yalnızca klavyeyi sayısal tutuyor (inputType süzgeci sıfırlardı).
+    // DEĞİŞTİRİLMEYEN DEĞER TAM KALIR (2026-11-17, kullanıcı kararı): kutu değeri 3 ondalıkla gösterir; kullanıcı kutuya
+    // dokunmadan "Uygula"ya basarsa uygulanan değer yuvarlanmış METİN değil, native'den gelen TAM değerdir — geometri
+    // kıpırdamaz. Ölçüldü (emülatör): önerilen 28.653 (gerçek 28.65309…) aynen onaylanınca daire merkezi 1e-4 kayıyordu.
+    private fun EditText.valueOrExact(shown: String, exact: Double): Double? =
+        if (text.toString() == shown) exact else text.toString().replace(',', '.').toDoubleOrNull()
+
+    private fun EditText.acceptDecimalInput(signed: Boolean) {
+        keyListener = DigitsKeyListener.getInstance(if (signed) "0123456789.,-" else "0123456789.,")
+        var type = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        if (signed) type = type or InputType.TYPE_NUMBER_FLAG_SIGNED
+        setRawInputType(type)
+    }
+
+    // Değer dialoglarını klavyeyle açar (2026-11-10, kullanıcı kararı — 21. teknik resim):
+    // dialog ekranın ortasındaki çizimi örtüyor, düzenlenen ölçünün vurgusu görünmüyordu;
+    // klavye ancak alana dokununca açılıyor, eski değer elle siliniyor, ✓ hiçbir şey
+    // yapmıyordu. Artık ilk alan odaklı ve TÜMÜ seçili (yazılan değer eskisinin yerine
+    // geçer), klavye hemen açık — Android dialogu klavyenin üstüne kaydırdığı için çizim
+    // dialog ile klavye arasında görünür. ✓: son alanda Uygula, öncekilerde sonraki alan.
+    // Dialogu ekranın üstüne taşımak elendi: büyük telefonda tek elle ulaşılmıyor.
+    private fun MaterialAlertDialogBuilder.showWithKeyboard(fields: List<EditText>): AlertDialog {
+        val dialog = create()
+        fields.forEachIndexed { i, f ->
+            val last = i == fields.lastIndex
+            f.setSelectAllOnFocus(true)
+            f.imeOptions = if (last) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
+            f.setOnEditorActionListener { _, actionId, event ->
+                val enter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER &&
+                            event.action == KeyEvent.ACTION_DOWN
+                if (actionId != EditorInfo.IME_ACTION_DONE && actionId != EditorInfo.IME_ACTION_NEXT && !enter)
+                    return@setOnEditorActionListener false
+                // Aynı basış hem IME eylemi hem Enter olayı olarak gelirse ikinci kez uygulanmasın.
+                if (!dialog.isShowing) return@setOnEditorActionListener true
+                val next = fields.drop(i + 1).firstOrNull { it.isEnabled }
+                if (next != null) next.requestFocus()
+                else dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
+                true
+            }
+        }
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+        fields.firstOrNull { it.isEnabled }?.let { it.requestFocus(); it.selectAll() }
+        return dialog
+    }
+
+    // Döndür / dairesel dizi (2026-11-07, kullanıcı kararı — 6 delikli flanş): açı, TOPLAM
+    // adet (orijinal dahil) ve "Tam tur". Tam turda adım native tarafta 360/adet olarak
+    // double'da hesaplanır — 7 delik için elle yazılan "51.429" her kopyada birikerek
+    // kayardı (CNC hassasiyeti). Kopyalar orijinale kısıtlarla bağlanır.
+    private fun showRotateDialog(defaultAngle: Double) {
+        val density = resources.displayMetrics.density
+        val builder = SketchDialogs.builder(this)
+        val ctx = builder.context
+        val shownAngle = String.format(Locale.ROOT, "%.3f", defaultAngle)
+        val angleInput = SketchDialogs.styleEditText(EditText(ctx).apply {
+            acceptDecimalInput(signed = false)
+            hint = "Açı (°)"
+            setText(shownAngle)
+            selectAll()
+        })
+        val countInput = SketchDialogs.styleEditText(EditText(ctx).apply {
+            keyListener = DigitsKeyListener.getInstance("0123456789")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER)
+            hint = "Toplam adet"
+            setText("2")
+        })
+        val fullCircle = SketchDialogs.styleCheckBox(android.widget.CheckBox(ctx).apply {
+            text = "Tam tur: eşit aralık (360° / adet)"
+            setOnCheckedChangeListener { _, checked -> angleInput.isEnabled = !checked }
+        })
+        fun label(t: String) = SketchDialogs.label(ctx, t, muted = true)
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(label("Açı (°, saat yönünün tersine) — art arda iki kopya arası"))
+            addView(angleInput)
+            addView(label("Toplam adet (orijinal dahil)"))
+            addView(countInput)
+            addView(fullCircle)
+        }
+        builder
+            .setTitle(nativeLib.getPendingDimensionTitle().ifEmpty { "Döndür" })
+            .setView(content)
+            .setPositiveButton("Uygula") { _, _ ->
+                val angle = angleInput.valueOrExact(shownAngle, defaultAngle)
+                val count = countInput.text.toString().toIntOrNull()
+                val angleOk = fullCircle.isChecked || (angle != null && angle > 0.0)
+                if (count != null && count >= 2 && angleOk) {
+                    nativeLib.applyRotateValue(angle ?: 0.0, count, fullCircle.isChecked)
+                    afterValueDialogApplied()
+                } else {
+                    nativeLib.cancelDimensionRequest()
+                    showToast(if (count == null || count < 2) "Adet en az 2 olmalı" else "Geçersiz açı",
+                              quick = false)
+                }
+            }
+            .setNegativeButton("İptal") { _, _ -> nativeLib.cancelDimensionRequest() }
+            .setOnCancelListener { nativeLib.cancelDimensionRequest() }
+            .showWithKeyboard(listOf(angleInput, countInput))
+    }
+
+    private fun showDimensionValueDialog(defaultValue: Double) {
+        if (nativeLib.isPendingRotateRequest()) {
+            showRotateDialog(defaultValue)
+            return
+        }
+        val builder = SketchDialogs.builder(this)
+        val ctx = builder.context
+        val shown = String.format(Locale.ROOT, "%.3f", defaultValue)
+        val input = SketchDialogs.styleEditText(EditText(ctx).apply {
+            acceptDecimalInput(signed = false)
+            setText(shown)
+            selectAll()
+        })
+        // Başlık NEYİN değerinin girildiğini söyler ("Uzunluk", "Yatay mesafe", "Pah
+        // mesafesi"…); ilgili şekiller native tarafta dialog açıkken vurgulanır
+        // (2026-11-06 — aynı değerli iki ölçü "Değer Gir" başlığıyla ayırt edilemiyordu).
+        val title = nativeLib.getPendingDimensionTitle().ifEmpty { "Değer Gir" }
+        // Ölçekle: varsayılan bağlı profili YERİNDE ölçekler (ölçülerle birlikte);
+        // işaretlenirse eski davranış — dokunulan şeklin bağımsız kopyası.
+        val isScale = nativeLib.isPendingScaleRequest()
+        val copyBox = if (isScale) SketchDialogs.styleCheckBox(android.widget.CheckBox(ctx).apply {
+            text = "Kopya oluştur (yalnızca dokunulan şekil)"
+        }) else null
+        // Alan her durumda iç boşluklu bir kapta (eskiden tek alan kenara yapışıktı); yalnız görünüm.
+        val content: View = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+            if (copyBox != null) addView(copyBox)
+        }
+        builder
+            .setTitle(title)
+            .setView(content)
+            .setPositiveButton("Uygula") { _, _ ->
+                // Türkçe (ve diğer virgül-ondalıklı) klavyelerde TYPE_NUMBER_FLAG_DECIMAL
+                // ondalık tuşu "," basıyor ama toDoubleOrNull yalnızca "." kabul ediyor —
+                // kullanıcı "10,5" yazınca sessizce geçersiz sayılıyordu.
+                val value = input.valueOrExact(shown, defaultValue)
+                if (value != null && value > 0.0) {
+                    if (copyBox != null) nativeLib.applyScaleValue(value, copyBox.isChecked)
+                    else nativeLib.applyDimensionValue(value)
+                    afterValueDialogApplied()
+                    // TEK KULLANIMLIK modlar (ölçüler) uygulandıktan sonra SELECT'e döner.
+                    // Kullanıcı bildirimi (2026-09-01, cihazda): *"bir ölçü verdiğimde ölçü
+                    // etiketi eksenlerden birinin üzerine denk geliyorsa ya da başka bir
+                    // şeklin üzerine denk geliyorsa o ölçünün üzerine uzun basarak onu
+                    // taşıyamıyorum."* Kök neden burasıydı: etiket sürükleme/düzenleme
+                    // hit-testi YALNIZCA SELECT modunda koşuyor (aşağıdaki ACTION_DOWN'daki
+                    // `if (currentMode == 3)`), ölçü uygulandıktan sonra ise mod DEĞİŞMİYORDU.
+                    // Etiket BOŞ alandaysa ilk basış "ıska" sayılıp modu SELECT'e düşürüyor,
+                    // ikinci deneme çalışıyordu — bu yüzden hata yalnızca etiket bir EKSENİN
+                    // ya da BAŞKA BİR ŞEKLİN üzerindeyken görünüyordu: orada dokunuş bir
+                    // şeye İSABET ettiği için ıska sayılmıyor ve moddan hiç çıkılmıyordu.
+                    // Yapışkan araçlar (Yuvarlat/Pah/Öteleme/Dizi/Döndür/Ölçekle) AYNI
+                    // dialogu kullandığı için kapsam STICKY_MODES ile daraltılıyor —
+                    // onların arka arkaya kullanımı bilinçli bir tasarım.
+                    if (currentMode !in STICKY_MODES) exitToSelectMode(notify = false)
+                } else {
+                    nativeLib.cancelDimensionRequest()
+                    showToast("Geçersiz değer", quick = false)
+                }
+            }
+            .setNegativeButton("İptal") { _, _ -> nativeLib.cancelDimensionRequest() }
+            .setOnCancelListener { nativeLib.cancelDimensionRequest() }
+            .showWithKeyboard(listOf(input))
+    }
+
+    // Sabit Nokta seçimi tamamlandıysa (bir grip'e dokunuldu) native taraf X/Y
+    // bekliyordur — checkPendingDimensionRequest ile AYNI gecikme deseni, ama AYRI
+    // bir round-trip (dimensionValueToApply'ın "value > 0f" kısıtı burada geçerli
+    // değil — koordinatlar negatif/sıfır olabilir).
+    private fun checkPendingFixedPointRequest() {
+        glSurfaceView.postDelayed({
+            if (!nativeLib.hasPendingFixedPointRequest()) return@postDelayed
+            val defaultX = nativeLib.getPendingFixedPointDefaultX()
+            val defaultY = nativeLib.getPendingFixedPointDefaultY()
+            showFixedPointDialog(defaultX, defaultY)
+        }, 60)
+    }
+
+    private fun showFixedPointDialog(defaultX: Double, defaultY: Double) {
+        val shownX = String.format(Locale.ROOT, "%.3f", defaultX)
+        val shownY = String.format(Locale.ROOT, "%.3f", defaultY)
+        val builder = SketchDialogs.builder(this)
+        val ctx = builder.context
+        val inputX = SketchDialogs.styleEditText(EditText(ctx).apply {
+            acceptDecimalInput(signed = true)
+            hint = "X"
+            setText(shownX)
+        })
+        val inputY = SketchDialogs.styleEditText(EditText(ctx).apply {
+            acceptDecimalInput(signed = true)
+            hint = "Y"
+            setText(shownY)
+        })
+        // Başlık hangi ucun sabitlendiğini söyler (2026-11-17, kullanıcı kararı): üst üste duran uçlarda akıllı tercih
+        // varsayılandan farklı ucu seçebiliyor, kullanıcı neyi sabitlediğini görmeli.
+        val which = nativeLib.getPendingFixedPointLabel()
+        val layout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            addView(inputX)
+            addView(inputY)
+        }
+        builder
+            .setTitle(if (which.isEmpty()) "Sabit Nokta (X, Y)" else "Sabit Nokta: $which")
+            .setView(layout)
+            .setPositiveButton("Uygula") { _, _ ->
+                // Türkçe klavyede ondalık tuşu "," basıyor, toDoubleOrNull yalnızca "."
+                // kabul ediyor (bkz. showDimensionValueDialog'daki aynı düzeltme).
+                val x = inputX.valueOrExact(shownX, defaultX)
+                val y = inputY.valueOrExact(shownY, defaultY)
+                if (x != null && y != null) {
+                    nativeLib.applyFixedPointValue(x, y)
+                    afterValueDialogApplied()
+                    // Sabit Nokta da TEK KULLANIMLIK bir mod — ölçü dialogundaki AYNI
+                    // gerekçe (bkz. showDimensionValueDialog). Buradaki tuzak daha da
+                    // sinsiydi: sabit nokta ikonu ŞEKLİN GRİP'İNİN ÜZERİNDE duruyor,
+                    // yani hemen ardından yapılan bir dokunuş HER ZAMAN bir şeye isabet
+                    // ediyor ve moddan asla çıkılmıyordu.
+                    if (currentMode !in STICKY_MODES) exitToSelectMode(notify = false)
+                } else {
+                    nativeLib.cancelFixedPointRequest()
+                    showToast("Geçersiz değer", quick = false)
+                }
+            }
+            .setNegativeButton("İptal") { _, _ -> nativeLib.cancelFixedPointRequest() }
+            .setOnCancelListener { nativeLib.cancelFixedPointRequest() }
+            .showWithKeyboard(listOf(inputX, inputY))
+    }
+
+    // --- Proje yükleme ---
+
+    private fun loadFromIntent() {
+        val projectUriStr = intent.getStringExtra("project_uri")
+            ?: intent.getStringExtra("project_picker_uri")
+
+        if (intent.getBooleanExtra(ProjectStore.EXTRA_RESUME_DRAFT, false)) {
+            // Açılış ekranındaki "Kaydedilmemiş çizim" kartı.
+            glSurfaceView.queueEvent {
+                if (!pm.loadAutosave()) runOnUiThread { leaveAfterFailedOpen() }
+                glSurfaceView.requestRender()
+            }
+        } else if (projectUriStr != null) {
+            val uri = Uri.parse(projectUriStr)
+            // Yükleme bitene kadar sahne ne taslak ne de bu dosya: arada gelen bir
+            // onPause bekleyen taslağın üzerine yazmasın (bkz. ProjectManager.draftWritable).
+            pm.draftWritable = false
+            // Açılış ekranında depolamadan yeni seçilen dosya: listeye yalnızca
+            // doğrulamadan geçerse girer (bkz. ProjectPickerActivity.openFileLauncher).
+            val track = intent.getBooleanExtra("track_project", false)
+            glSurfaceView.queueEvent {
+                if (pm.loadFromUri(uri)) {
+                    // Yalnızca geçerli dosya mevcut proje olur (bkz. openFileLauncher).
+                    runOnUiThread {
+                        pm.currentProjectUri = uri
+                        if (track) {
+                            try {
+                                contentResolver.takePersistableUriPermission(
+                                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                )
+                            } catch (_: Exception) { }
+                            pm.addTrackedUri(uri)
+                        }
+                    }
+                } else {
+                    // Önceki oturumdan kalan sahne bu dosyaymış gibi görünmesin.
+                    nativeLib.clearProject()
+                    runOnUiThread { leaveAfterFailedOpen() }
+                }
+                glSurfaceView.requestRender()
+            }
+        } else {
+            glSurfaceView.queueEvent {
+                nativeLib.clearProject()
+                glSurfaceView.requestRender()
+            }
+        }
+    }
+
+    // Açılamayan bir dosyadan sonra BOŞ, adsız bir çizimde kalınmaz: eskiden kalınıyordu
+    // ve çıkarken o boş sahne bekleyen taslağın üzerine yazılıyordu. Açılış ekranına
+    // dönülür; taslak yuvasına dokunulmaz. (Toast uygulama bağlamıyla: bu Activity'nin
+    // onPause'u kendi toast'ını iptal ediyor.)
+    private fun leaveAfterFailedOpen() {
+        pm.draftWritable = false
+        Toast.makeText(applicationContext, "Proje açılamadı: dosya geçersiz", Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    // ☰ → Temizle. Adsız çizimdeyken o çizim zaten taslağın kendisidir (eski davranış,
+    // Geri Al ile dönülebilir). Kayıtlı bir projedeyken ise temizlemek YENİ bir adsız
+    // çizim başlatır ve o çizim bekleyen taslağın yerine geçer — önce sorulur.
+    private fun onClearRequested() {
+        if (pm.currentProjectUri == null || ProjectStore.draftModified(this) == null) {
+            clearToNewDrawing()
+            return
+        }
+        SketchDialogs.builder(this)
+            .setTitle(R.string.draft_pending_title)
+            .setMessage(R.string.draft_pending_clear_message)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setNeutralButton(R.string.draft_discard_and_clear) { _, _ ->
+                ProjectStore.deleteDraft(this)
+                clearToNewDrawing()
+            }
+            .setPositiveButton(R.string.draft_continue) { _, _ ->
+                glSurfaceView.queueEvent {
+                    if (pm.loadAutosave()) runOnUiThread {
+                        pm.currentProjectUri = null
+                        pm.draftWritable = true
+                        showToast("Kaydedilmemiş çizim açıldı")
+                    } else runOnUiThread {
+                        showToast("Kaydedilmemiş çizim açılamadı", quick = false)
+                    }
+                    glSurfaceView.requestRender()
+                }
+            }
+            .show()
+            .also { SketchDialogs.markDanger(it, AlertDialog.BUTTON_NEUTRAL) }   // "sil ve temizle" taslağı yok eder
+    }
+
+    private fun clearToNewDrawing() {
+        glSurfaceView.queueEvent { nativeLib.clearProject(); glSurfaceView.requestRender() }
+        pm.currentProjectUri = null
+        pm.draftWritable = true
+        showToast("Çizim Temizlendi")
+    }
+
+    // Süreç arka planda öldürülüp kullanıcı geri döndüğünde: onPause en son hali
+    // ya projenin kendi dosyasına ya da (adsız çizimde) autosave.json'a yazmıştı.
+    // autosave.json eskiden YAZILIYOR ama hiç OKUNMUYORDU.
+    private fun restoreAfterProcessDeath() {
+        val uri = pm.currentProjectUri
+        glSurfaceView.queueEvent {
+            val ok = if (uri != null) pm.loadFromUri(uri) else pm.loadAutosave()
+            if (!ok) {
+                nativeLib.clearProject()
+                if (uri != null) runOnUiThread { leaveAfterFailedOpen() }
+            }
+            glSurfaceView.requestRender()
+        }
+    }
+
+    // --- UI helpers ---
+
+    // Android Toast'a ÖZEL SÜRE verilemez (LENGTH_SHORT ≈ 2 sn, setDuration'a geçilen
+    // başka bir değer yok sayılır) — mod değiştirirken bu çok uzun kalıyordu. Kısa
+    // geri bildirimlerde toast'u elle iptal ederek süreyi kısaltıyoruz.
+    // quick = false: kullanıcının OKUMASI gereken mesajlar (çelişki uyarısı, hata) —
+    // onlar tam LENGTH_SHORT süresince kalır.
+    private fun showToast(msg: String, quick: Boolean = true) {
+        toastHandler.removeCallbacks(dismissToast)
+        activeToast?.cancel()   // arka arkaya dokunuşlarda toast kuyruğu birikmesin
+        activeToast = Toast.makeText(this, msg, Toast.LENGTH_SHORT).also {
+            it.show()
+            if (quick) toastHandler.postDelayed(dismissToast, QUICK_TOAST_MS)
+        }
+    }
+
+    private fun setMode(mode: Int) {
+        currentMode = mode
+        nativeLib.setMode(mode)
+        syncToolHighlight()
+        // setMode native tarafta HER ZAMAN seçimi temizler (setModeKeepSelection'ın
+        // AKSİNE, o Kutu Seçimi'nin kendi geçişi için ayrı bir yol kullanıyor) — panel
+        // de senkron gizlenir, bir sonraki dokunuşu (checkSelectedShapeInfo) beklemez.
+        propertiesPanel.visibility = View.GONE
+    }
+
+    // İki parmağın da başlangıç konumundan sapması dokunma eşiğinin altında mı?
+    // (Bu kontrol sırasında parmak indeksleri sabit: üçüncü parmak inince ya da
+    // biri kalkınca aday zaten iptal ediliyor.)
+    private fun twoFingersMovedBeyondSlop(event: MotionEvent): Boolean {
+        if (event.pointerCount < 2) return true
+        val slopSq = touchSlop * touchSlop
+        for (i in 0..1) {
+            val dx = event.getX(i) - twoFingerStart[i * 2]
+            val dy = event.getY(i) - twoFingerStart[i * 2 + 1]
+            if (dx * dx + dy * dy > slopSq) return true
+        }
+        return false
+    }
+
+    // Tüm modlardan çıkış. Hedef her zaman SELECT (3): sürükleme/taşıma/kaydırma
+    // uygulamanın TABAN durumu, ondan "çıkılmaz" — bu yüzden zaten SELECT'teysek
+    // ve açık panel yoksa hiçbir şey yapılmaz (gereksiz toast çıkmasın).
+    private fun exitToSelectMode(notify: Boolean = true) {
+        val panelOpen = listOf(shapeSelector, constraintSelector, dimensionSelector, editSelector)
+            .any { it.visibility == View.VISIBLE }
+        if (currentMode == 3 && !panelOpen) return
+        setMode(3)
+        hidePanels()
+        clearActiveButton()
+        if (notify) showToast("Seç")
+    }
+
+    // ── Kısıtlama Listesi paneli ────────────────────────────────────────────
+    // FreeCAD'teki kısıtlama listesinin karşılığı (kullanıcı isteği, 2026-09-01).
+    // Sağdan açılan bir ÇEKMECE; diğer araç panelleri 56dp yatay şeritler ama bu bir
+    // LİSTE ve dikey alana ihtiyacı var. Alt bardaki 6. buton açıp kapatıyor.
+    //
+    // İNDEKS KIRILGANLIĞI: satır indeksleri native vektörlerdeki SIRAYA ait. Silme ve
+    // gizleme sonrası liste HER ZAMAN baştan çekiliyor (rebuildConstraintList) — aksi
+    // halde silinen satırdan sonraki indeksler kayar ve yanlış kısıtlama hedeflenir.
+    private fun setupConstraintListPanel() {
+        findViewById<ImageButton>(R.id.btnConstraintList).setOnClickListener {
+            if (constraintListPanel.visibility == View.VISIBLE) {
+                constraintListPanel.visibility = View.GONE
+            } else {
+                rebuildConstraintList()
+                constraintListPanel.visibility = View.VISIBLE
+            }
+        }
+        // Başlıktaki ayrı "Kapat" düğmesi 2026-11-12'de kaldırıldı (kullanıcı isteği):
+        // panel zaten alt bardaki liste düğmesi ve geri tuşuyla kapanıyor.
+        // Başlıktaki "Tümü": her satırın KENDİ gizli bayrağını topluca kurar, yani
+        // sonrasında tek tek değiştirilebilir. (Alt bardaki genel "Kısıtları
+        // Göster/Gizle" toggle'ı 2026-09-05'te kaldırıldı: bu panel hem toplu hem
+        // tek tek gizlemeyi zaten karşılıyordu.)
+        findViewById<ImageButton>(R.id.btnConstraintListAll).setOnClickListener {
+            val anyVisible = constraintRows.any { !it.hidden }
+            glSurfaceView.queueEvent {
+                nativeLib.setAllConstraintsHidden(anyVisible)
+                glSurfaceView.requestRender()
+                runOnUiThread { rebuildConstraintList() }
+            }
+        }
+    }
+
+    private data class ConstraintRow(
+        val kind: Char, val index: Int, val iconKey: String, val label: String, val hidden: Boolean
+    )
+
+    private var constraintRows: List<ConstraintRow> = emptyList()
+
+    private fun parseConstraintRows(raw: String): List<ConstraintRow> =
+        raw.lineSequence()
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val f = line.split('|')
+                if (f.size < 5) return@mapNotNull null
+                val idx = f[1].toIntOrNull() ?: return@mapNotNull null
+                ConstraintRow(f[0].firstOrNull() ?: 'G', idx, f[2], f[3], f[4] == "1")
+            }
+            .toList()
+
+    private fun constraintIconRes(key: String): Int = when (key) {
+        "horizontal"     -> R.drawable.ic_horizontal
+        "vertical"       -> R.drawable.ic_vertical
+        "parallel"       -> R.drawable.ic_parallel
+        "equal_length"   -> R.drawable.ic_equal_length
+        "tangent"        -> R.drawable.ic_tangent
+        "equal_radius"   -> R.drawable.ic_equal_radius
+        "concentric"     -> R.drawable.ic_concentric
+        "point_on_shape" -> R.drawable.ic_point_on_shape
+        "fixed_point"    -> R.drawable.ic_fixed_point
+        "symmetric"      -> R.drawable.ic_symmetric
+        "length"         -> R.drawable.ic_length
+        "radius"         -> R.drawable.ic_radius
+        "angle"          -> R.drawable.ic_angle
+        "distance_h"     -> R.drawable.ic_distance_h
+        "distance_v"     -> R.drawable.ic_distance_v
+        "distance"       -> R.drawable.ic_distance
+        else             -> R.drawable.ic_coincident
+    }
+
+    // dp → piksel. Satır içi ölçüler HAM PİKSEL verilmemeli: ilk sürümde öyleydi ve
+    // kullanıcı cihazda bildirdi (2026-09-01) — *"gizleme ve silme ikonları birbirine
+    // çok bitişik, yanlış dokunma olabilir"*. Yüksek yoğunluklu bir ekranda 42 piksel
+    // ≈ 14dp'ye denk geliyor, yani Android'in önerdiği 48dp'lik dokunma hedefinin çok
+    // altında ve iki buton neredeyse bitişik kalıyordu.
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun rebuildConstraintList() {
+        constraintRows = parseConstraintRows(nativeLib.getConstraintList())
+        constraintListRows.removeAllViews()
+        constraintListEmpty.visibility = if (constraintRows.isEmpty()) View.VISIBLE else View.GONE
+
+        val purple = ContextCompat.getColor(this, R.color.purple_500)
+        val white  = ContextCompat.getColor(this, android.R.color.white)
+        val dim    = 0xFF666666.toInt()
+
+        for (row in constraintRows) {
+            val holder = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(2), 0, dp(2))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                // Satıra dokunmak: kısıtlamanın referans verdiği ŞEKİLLERİ seçili yapar,
+                // kullanıcı hangi kısıtlamaya baktığını çizimde görsün diye.
+                setOnClickListener {
+                    glSurfaceView.queueEvent {
+                        nativeLib.selectShapesOfConstraint(row.kind, row.index)
+                        glSurfaceView.requestRender()
+                    }
+                }
+            }
+            holder.addView(android.widget.ImageView(this).apply {
+                setImageResource(constraintIconRes(row.iconKey))
+                setColorFilter(if (row.hidden) dim else white)
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                    .apply { marginEnd = dp(10) }
+            })
+            holder.addView(TextView(this).apply {
+                text = row.label
+                setTextColor(if (row.hidden) dim else white)
+                textSize = 12.5f
+                maxLines = 2
+                layoutParams = LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = dp(4) }
+            })
+            holder.addView(ImageButton(this).apply {
+                setImageResource(R.drawable.ic_show_constraints)
+                setColorFilter(if (row.hidden) dim else purple)
+                background = null
+                contentDescription = "Göster/Gizle"
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                setOnClickListener {
+                    glSurfaceView.queueEvent {
+                        nativeLib.setConstraintHidden(row.kind, row.index, !row.hidden)
+                        glSurfaceView.requestRender()
+                        runOnUiThread { rebuildConstraintList() }
+                    }
+                }
+            })
+            holder.addView(ImageButton(this).apply {
+                setImageResource(R.drawable.ic_delete)
+                setColorFilter(white)
+                background = null
+                contentDescription = "Sil"
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                // İki buton ARASINDA belirgin bir boşluk: bunlar YAN YANA duran ama
+                // biri geri alınabilir (gizle), öteki yıkıcı (sil) iki eylem —
+                // yanlış dokunma pahalı.
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    .apply { marginStart = dp(10); marginEnd = dp(6) }
+                setOnClickListener {
+                    // Silme GERİ ALINAMAZ bir kayıp gibi görünür (kısıt listeden yok olur)
+                    // ama native taraf pushState çağırıyor, yani Geri Al ile dönülebilir.
+                    glSurfaceView.queueEvent {
+                        val ok = nativeLib.removeConstraintAt(row.kind, row.index)
+                        glSurfaceView.requestRender()
+                        runOnUiThread {
+                            rebuildConstraintList()
+                            if (!ok) showToast("Kısıtlama silinemedi")
+                        }
+                    }
+                }
+            })
+            constraintListRows.addView(holder)
+        }
+    }
+
+    // Geri tuşu/hareketi önce açık olanı kapatır: kısıtlama çekmecesi, sonra araç şeridi;
+    // ikisi de kapalıysa varsayılan davranış (çizimden çıkış). Eskiden geri tuşu, çekmece
+    // açıkken bile doğrudan etkinliği kapatıp kullanıcıyı açılış ekranına atıyordu
+    // (2026-11-06, emülatörde bulundu).
+    private fun setupBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val toolPanels = listOf(shapeSelector, constraintSelector, dimensionSelector, editSelector)
+                when {
+                    constraintListPanel.visibility == View.VISIBLE ->
+                        constraintListPanel.visibility = View.GONE
+                    toolPanels.any { it.visibility == View.VISIBLE } -> hidePanels()
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
+    }
+
+    private fun hidePanels() {
+        shapeSelector.visibility = View.GONE
+        constraintSelector.visibility = View.GONE
+        dimensionSelector.visibility = View.GONE
+        editSelector.visibility = View.GONE
+    }
+
+    private fun clearActiveButton() {
+        listOf(R.id.btnDraw, R.id.btnEdit, R.id.btnIntersection, R.id.btnDimension)
+            .forEach { findViewById<ImageButton>(it).clearColorFilter() }
+    }
+
+    private fun setActiveButton(activeBtn: ImageButton) {
+        clearActiveButton()
+        activeBtn.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
+    }
+
+    private fun setActiveShapeButton(activeBtn: ImageButton) {
+        listOf(R.id.btnPoint, R.id.btnLine, R.id.btnArc, R.id.btnRing, R.id.btnRect, R.id.btnPolyline, R.id.btnPolygon, R.id.btnEllipse)
+            .forEach { findViewById<ImageButton>(it).clearColorFilter() }
+        activeBtn.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
+    }
+
+    // 2026-11-10 (20. teknik resim): eskiden şeridin BÜTÜN düğmeleri beyaza boyanıyordu —
+    // Teğet seçilince açık olan Snap/Yardımcı Göster "kapalı" görünüyordu. Ve moddan
+    // SELECT'e düşülünce (ıskalanan dokunuş) Teğet mor kalıyordu: kullanıcı aracın açık
+    // olduğunu sanıp dokunuyor, dokunuşlar seçim yapıyordu.
+    private fun setActiveToolButton(activeBtn: ImageButton) {
+        activeToolButton?.takeIf { it != activeBtn }
+            ?.setColorFilter(ContextCompat.getColor(this, android.R.color.white))
+        activeBtn.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
+        activeToolButton = activeBtn
+        activeToolMode = currentMode
+    }
+
+    private fun syncToolHighlight() {
+        val btn = activeToolButton ?: return
+        if (activeToolMode == currentMode) return
+        btn.setColorFilter(ContextCompat.getColor(this, android.R.color.white))
+        activeToolButton = null
+        activeToolMode = -1
+    }
+
+    private fun setActiveConstraintButton(activeBtn: ImageButton) = setActiveToolButton(activeBtn)
+    private fun setActiveDimensionButton(activeBtn: ImageButton) = setActiveToolButton(activeBtn)
+    private fun setActiveEditButton(activeBtn: ImageButton) = setActiveToolButton(activeBtn)
+}

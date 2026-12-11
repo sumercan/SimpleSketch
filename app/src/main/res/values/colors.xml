@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- Açılış ekranı ("blueprint") paleti. Tuval siyah olduğu için picker de koyu. -->
+    <color name="sketch_bg">#FF0A0E13</color>
+    <color name="sketch_bg_top">#FF10202B</color>
+    <color name="sketch_surface">#FF151C24</color>
+    <color name="sketch_surface_variant">#FF1E2833</color>
+    <color name="sketch_outline">#FF2C3A47</color>
+    <color name="sketch_accent">#FF4DD0E1</color>
+    <color name="sketch_accent_dim">#FF16333B</color>
+    <color name="sketch_grip">#FFFFC46B</color>
+    <color name="sketch_text">#FFE6EDF3</color>
+    <color name="sketch_text_muted">#FF8B9AA8</color>
+    <color name="sketch_danger">#FFFF6B6B</color>
+</resources>

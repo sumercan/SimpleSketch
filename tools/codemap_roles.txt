@@ -1,0 +1,67 @@
+# yol (app/src/main/ altında, uzantısız) | tek satır görev   — gen_codemap.sh okur; yeni modül ekleyince buraya da bir satır ekle
+cpp/ShapeBox | Veri sahibi (shapes, points, bodies, kısıt listeleri, geri-al durumu) + ince cephe; mantık modüllere delege
+cpp/native-lib | JNI köprüsü (Kotlin ↔ C++): çizim, kısıt, diyalog, dosya
+cpp/core/GLES_Renderer | Kamera/GL döngüsü, handleTouch yönlendirmesi, mod yönetimi, ölçü/sabit-nokta/döndür-ölçekle diyalog köprüsü
+cpp/core/ModeDispatcher | Dokunma modu işleyicileri (kısıt, ölçü, düzenleme araçları) + processPendingUpdates
+cpp/core/SceneLock | Sahne kilidi (render / dokunma iş parçacığı eşgüdümü)
+cpp/constraints/ConstraintList | Kısıtlama listesi paneli verisi
+cpp/constraints/ConstraintTypes | GeometricConstraintType / CoincidentMasterCategory enum'ları, GeometricConstraint, CoincidentGroup
+cpp/constraints/solver/ConstraintResiduals | ★ Kısıt DENKLEMLERİ (evalResiduals, readGripXY) — yeni kısıt tipi denklemi buraya
+cpp/constraints/solver/ConstraintSolver | Alt-graf, DOF kanalları, LM iterasyonu, commit/ret, recalculateAll, tam kısıtlılık bayrakları
+cpp/constraints/solver/DragSolver | İki katmanlı sürükleme çözücüsü (solveFrame), SS_DRAGSTATS sayaçları
+cpp/constraints/types/AngleConstraint | Açı kısıtı: ekleme, doğrulama, yön, menteşe (pivot)
+cpp/constraints/types/CoincidentConstraint | Çakışık gruplar, orijin/eksen pini, grip konumu, rootSide
+cpp/constraints/types/DimensionalConstraints | Uzunluk / Yarıçap / Mesafe / Sabit Nokta ekleme, ölçü düzenleme
+cpp/constraints/types/GeometricConstraints | Yatay / Dikey / Paralel / Eş Uzunluk / Teğet / Simetri vb. ekleme
+cpp/constraints/types/PointOnShapeConstraint | Nokta Şekil Üzerinde kısıtı
+cpp/drawing/DrawingManager | Aktif çizim aracını tutan orkestratör
+cpp/drawing/tools/IDrawTool | Çizim aracı arayüzü
+cpp/drawing/tools/ArcDrawTool | Yay çizimi
+cpp/drawing/tools/EllipseDrawTool | Elips çizimi (iki karşılıklı köşe)
+cpp/drawing/tools/LineDrawTool | Çizgi çizimi
+cpp/drawing/tools/PointDrawTool | Nokta
+cpp/drawing/tools/PolygonDrawTool | Çokgen
+cpp/drawing/tools/PolylineDrawTool | Çoklu çizgi
+cpp/drawing/tools/RectDrawTool | Dikdörtgen
+cpp/drawing/tools/RingDrawTool | Daire (merkez + yarıçap)
+cpp/editing/ArrayTool | Dizi (kapalı profil / açık zincir, tek çözüm)
+cpp/editing/ChamferTool | Pah
+cpp/editing/CornerArtifacts | Sanal köşe + pah/yuvarlat artefaktları
+cpp/editing/ExtendTool | Uzat
+cpp/editing/FilletTool | Yuvarlat
+cpp/editing/IntersectionManager | Kesişim noktası kayıtları
+cpp/editing/MirrorTool | Aynala
+cpp/editing/OffsetTool | Öteleme
+cpp/editing/RotateTool | Döndür
+cpp/editing/ScaleTool | Ölçekle
+cpp/editing/TrimTool | Kırp
+cpp/input/InputHandler | Dokunma / jest durumu
+cpp/primitives/Shape | BasicShape + Shape temel sınıfları, ShapeType enum
+cpp/primitives/Point | Nokta şekli
+cpp/primitives/Line | Çizgi şekli
+cpp/primitives/Arc | Yay şekli
+cpp/primitives/Ring | Daire (halka) şekli (`radius` public, merkez getCenterX/Y)
+cpp/primitives/Ellipse | Elips şekli (eksen kilitleri; kısıt desteği yok)
+cpp/rendering/AxisAndGridRenderer | X/Y eksenleri, orijin, ızgara
+cpp/rendering/ConstraintHitTester | Kısıt ikonu konumu + hit-test (TEK kaynak)
+cpp/rendering/ConstraintRenderer | Kısıt ikonları / ölçü çizimi
+cpp/rendering/DimensionLabelLayout | Ölçü etiketi otomatik yerleşimi
+cpp/rendering/Text7SegmentRenderer | 7-segment sayı çizimi
+cpp/snap/SnapManager | Nokta snap + açı (45° ±5°) snap
+cpp/storage/HistoryManager | Geri al / ileri al yığınları
+cpp/storage/JsonSerializer | save() / loadShapes() / validate() (dış dosya denetimi)
+cpp/storage/SessionRecorder | Oturum kaydı: sahneyi değiştiren JNI çağrıları dosyaya; ~8 MB'ta güvenli karede döndürür (session.part1.ssrec, parça başlığı durum taşır) (masaüstü oynatıcı: tests/solver_test/test_replay.cpp)
+cpp/storage/DxfExporter | DXF (R12 ASCII) dışa aktarma: çizgi/yay/daire/nokta, elips çokluçizgi; yardımcı geometri ve ölçüler hariç
+cpp/storage/ShapeRepository | create_*, findShapeAt, silme, temizleme, hit-test
+cpp/utils/DisplayFormat | Sayı gösterimi (ölçü biçimleri, niceRoundDown)
+cpp/utils/Geometry | Kesişim / geometri yardımcıları
+cpp/utils/Utils | Shader yükleme, GL hata denetimi
+java/com/ms/simplesketch/BugReport | Hata raporu: süreç başında çökme denetimi (session.alive + ApplicationExitInfo → session.prev.ssrec), ≡ → Hata Bildir (MARK + zip + FileProvider paylaşım); SimpleSketchApp
+java/com/ms/simplesketch/IconHelp | Kısıt ikon açıklamaları (uzun basınca)
+java/com/ms/simplesketch/MainActivity | Ana UI: alt bar şeritleri, dokunma, diyaloglar, proje açma/temizleme, kısıt listesi paneli
+java/com/ms/simplesketch/NativeLib | JNI bildirimleri + MyGLRenderer
+java/com/ms/simplesketch/ProjectManager | Proje/dosya işlemleri (SAF, autoSave)
+java/com/ms/simplesketch/ProjectPickerActivity | Açılış ekranı (Yeni Çizim, kayıtlı projeler, taslak kartı)
+java/com/ms/simplesketch/ProjectStore | Proje deposu (liste, küçük resim, meta)
+java/com/ms/simplesketch/SketchDialogs | Tek diyalog / açılır menü stili (koyu blueprint, gece/gündüz bağımsız): builder, popupMenu, EditText/CheckBox/etiket renkleri, tehlikeli düğme
+java/com/ms/simplesketch/ToolStrip | Kayan araç şeridi (≥56dp slotlar)

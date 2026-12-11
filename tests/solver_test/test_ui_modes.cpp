@@ -1,0 +1,1331 @@
+// test_ui_modes.cpp — SANAL PARMAK testleri (2026-11-25). Her dokunma modunu gerçek GLESRenderer
+// üzerinden, ekran pikseliyle ve Kotlin davranışı taklit edilerek sürer (bkz. ui_session.h).
+// Amaç: kapsam raporunda HİÇ çalışmamış görünen ModeDispatcher yollarını (Kırp, Uzat, Yuvarlat, Pah,
+// Öteleme, Aynala, Dizi, Döndür, Ölçekle, Simetri, ölçü modları, kısıt silme, diyalog akışları,
+// ölçü etiketi) masaüstünde, emülatörsüz denetlemek. Her test sonunda sceneOk() değişmezleri.
+// Yeni test: işlevi buraya ekle + register_ui_modes() içine RUN(test_adi); yaz.
+#include <sstream>
+#include <fstream>
+#include "ui_session.h"
+
+static void dumpScene(ShapeBox& box, const char* tag) {
+    printf("  [SAHNE] %s\n", tag);
+    for (Shape* sh : box.shapes) {
+        if (auto* l = dynamic_cast<Line*>(sh)) printf("    Line (%.4f,%.4f)-(%.4f,%.4f)%s%s\n", l->x1, l->y1, l->x2, l->y2, l->isChamferEdge ? " pah" : "", l->isConstruction ? " yrd" : "");
+        else if (auto* a = dynamic_cast<Arc*>(sh)) printf("    Arc c(%.4f,%.4f) r%.4f\n", a->getCenterX(), a->getCenterY(), a->getRadius());
+        else if (auto* r = dynamic_cast<Ring*>(sh)) printf("    Ring c(%.4f,%.4f) r%.4f\n", r->x, r->y, r->radius);
+        else if (auto* p = dynamic_cast<Point*>(sh)) printf("    Point (%.4f,%.4f)\n", p->x, p->y);
+    }
+}
+
+// Görünür alan: x ∈ [-100, 100], y ∈ [-185, 185] (UiRig: 5.4 px / birim, dokunma toleransı 5 birim).
+
+static void test_ui_draw_line_rect_circle() {
+    printf("test_ui_draw_line_rect_circle\n");
+    ShapeBox box; UiSession s(box);
+    Line* l = s.drawLine(-60, 40, -10, 70);
+    check(l && approx(l->x1, -60, 0.1) && approx(l->y1, 40, 0.1) && approx(l->x2, -10, 0.1) && approx(l->y2, 70, 0.1),
+          "UI çizgi: parmağın başladığı/bittiği yerde (0.1 birim — parmak çözünürlüğü)");
+    const int rectAdded = s.drawRect(10, 10, 60, 50);
+    check(rectAdded == 4, "UI dikdörtgen: 4 kenar eklenir (eklenen " + std::to_string(rectAdded) + ")");
+    Ring* c = s.drawCircle(-40, -50, 20);
+    check(c && approx(c->x, -40, 0.1) && approx(c->y, -50, 0.1) && approx(c->radius, 20, 0.2), "UI daire: merkez ve yarıçap parmakla uyumlu");
+    s.sceneOk("UI çizim");
+}
+
+static void test_ui_geometric_constraint_modes() {
+    printf("test_ui_geometric_constraint_modes\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-70, 20, -20, 35);
+    Line* b = s.drawLine(10, -20, 60, 10);
+    if (!a || !b) { check(false, "UI kısıt: çizgiler çizilemedi"); return; }
+    s.setMode(HORIZONTAL); s.tap((a->x1 + a->x2) / 2, (a->y1 + a->y2) / 2);
+    check(std::fabs(a->y1 - a->y2) < 1e-9 && countGc(box, GC_HORIZONTAL) == 1, "UI Yatay: gövdeye dokunuş çizgiyi yatay yapar");
+    check(s.mode == HORIZONTAL, "UI Yatay: Kotlin modda kalır (çıkış ancak boş alana dokununca)");
+    s.setMode(PARALLEL);
+    s.tap((a->x1 + a->x2) / 2, (a->y1 + a->y2) / 2);
+    s.tap((b->x1 + b->x2) / 2, (b->y1 + b->y2) / 2);
+    const double cross = (a->x2 - a->x1) * (b->y2 - b->y1) - (a->y2 - a->y1) * (b->x2 - b->x1);
+    check(countGc(box, GC_PARALLEL) == 1 && std::fabs(cross) < 1e-6, "UI Paralel: iki gövde dokunuşu → paralel (çapraz çarpım " + std::to_string(cross) + ")");
+    s.setMode(EQUAL_LENGTH);
+    s.tap((a->x1 + a->x2) / 2, (a->y1 + a->y2) / 2);
+    s.tap((b->x1 + b->x2) / 2, (b->y1 + b->y2) / 2);
+    check(countGc(box, GC_EQUAL_LENGTH) == 1 && std::fabs(lineLen(a) - lineLen(b)) < 1e-6, "UI Eş Uzunluk: iki çizgi eşit boy");
+    s.sceneOk("UI geometrik kısıtlar");
+}
+
+static void test_ui_length_and_distance_dialogs() {
+    printf("test_ui_length_and_distance_dialogs\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-60, 30, -10, 30);
+    Line* b = s.drawLine(20, -40, 50, -10);
+    if (!a || !b) { check(false, "UI ölçü: çizgiler çizilemedi"); return; }
+    // Uzunluk: gövdeye tek dokunuş → diyalog, varsayılan = mevcut boy
+    s.setMode(LENGTH); s.tap((a->x1 + a->x2) / 2, a->y1);
+    check(s.dialogOpen() && approx(s.dialogDefault(), lineLen(a), 1e-6) && s.dialogTitle() == "Uzunluk",
+          "UI Uzunluk: diyalog mevcut boyla dolu açılır (başlık: " + s.dialogTitle() + ")");
+    s.answer(42.125);
+    check(std::fabs(lineLen(a) - 42.125) < 1e-9 && countGc(box, GC_LENGTH) == 1, "UI Uzunluk: 42.125 tam uygulanır (1e-9)");
+    check(s.mode == SELECT, "UI Uzunluk: diyalog sonrası SELECT'e dönülür (Kotlin)");
+    // Mesafe: uç → uç
+    s.setMode(LENGTH); s.tap(a->x1, a->y1); s.tap(b->x1, b->y1);
+    check(s.dialogOpen() && s.dialogTitle() == "Mesafe", "UI Mesafe: iki uca dokunuş → Mesafe diyaloğu");
+    s.answer(80);
+    check(std::fabs(std::hypot(a->x1 - b->x1, a->y1 - b->y1) - 80) < 1e-9, "UI Mesafe: iki uç arası 80 (1e-9)");
+    // Yatay mesafe: uç → Y ekseni
+    s.setMode(DISTANCE_H); s.tap(b->x2, b->y2); s.tap(0, 120);
+    check(s.dialogOpen() && s.dialogTitle() == "Yatay mesafe", "UI Yatay mesafe: uç + Y ekseni → diyalog");
+    s.answer(55);
+    check(std::fabs(std::fabs(b->x2) - 55) < 1e-9, "UI Yatay mesafe: ucun Y eksenine yatay uzaklığı 55");
+    // Tanımsız kombinasyon: Yatay mesafe + X ekseni → reddedilir, diyalog açılmaz
+    s.setMode(DISTANCE_H); s.tap(a->x2, a->y2); s.tap(80, 0);
+    check(!s.dialogOpen() && !s.warning().empty(), "UI Yatay mesafe + X ekseni: diyalogsuz reddedilir, uyarı verilir");
+    s.sceneOk("UI ölçü diyalogları");
+}
+
+static void test_ui_dialog_cancel_leaves_scene_unchanged() {
+    printf("test_ui_dialog_cancel_leaves_scene_unchanged\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-50, 0 + 20, 30, 20);
+    if (!a) { check(false, "UI iptal: çizgi yok"); return; }
+    const std::string before = box.save();
+    s.setMode(LENGTH); s.tap(-10, 20);
+    check(s.cancelDialog(), "UI iptal: diyalog açılmıştı");
+    s.exitToSelect();
+    check(box.save() == before && box.geometricConstraints.empty(), "UI iptal: sahne ve kısıt listesi değişmedi");
+    // Bir sonraki dokunuş eski bekleyen ölçüyü HORTLATMAMALI
+    s.setMode(HORIZONTAL); s.tap(-10, 20);
+    check(!s.dialogOpen() && countGc(box, GC_LENGTH) == 0, "UI iptal: sonraki işlemde eski ölçü diyaloğu geri gelmez");
+    s.sceneOk("UI diyalog iptali");
+}
+
+static void test_ui_angle_and_radius_modes() {
+    printf("test_ui_angle_and_radius_modes\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-60, 20, -10, 20);
+    Line* b = s.drawLine(-60, 20, -30, 60);
+    Ring* c = s.drawCircle(40, -40, 15);
+    if (!a || !b || !c) { check(false, "UI açı: şekiller yok"); return; }
+    s.setMode(ANGLE); s.tap(-20, 20); s.tap((b->x1 + b->x2) / 2, (b->y1 + b->y2) / 2);
+    check(s.dialogOpen() && s.dialogTitle() == "Açı (°)", "UI Açı: iki çizgi gövdesi → açı diyaloğu");
+    s.answer(60);
+    check(approx(dirAngleDeg(a, b), 60, 1e-6) || approx(dirAngleDeg(a, b), 120, 1e-6), "UI Açı: 60° uygulandı (" + std::to_string(dirAngleDeg(a, b)) + ")");
+    s.setMode(ANGLE); s.tap((b->x1 + b->x2) / 2 + 0.0, (b->y1 + b->y2) / 2); s.tap(80, 0);
+    check(s.dialogOpen(), "UI Açı: çizgi + X ekseni → diyalog");
+    s.cancelDialog(); s.exitToSelect();
+    s.setMode(RADIUS); s.tap(c->x + c->radius, c->y);
+    check(s.dialogOpen() && s.dialogTitle() == "Yarıçap" && approx(s.dialogDefault(), c->radius, 1e-6), "UI Yarıçap: daire gövdesi → diyalog mevcut yarıçapla");
+    s.answer(12.5);
+    check(std::fabs(c->radius - 12.5) < 1e-9, "UI Yarıçap: 12.5 tam");
+    s.sceneOk("UI açı + yarıçap");
+}
+
+static void test_ui_fixed_point_dialog() {
+    printf("test_ui_fixed_point_dialog\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-40, -30, 20, 10);
+    if (!a) { check(false, "UI sabit nokta: çizgi yok"); return; }
+    const double x0 = a->x1, y0 = a->y1;
+    s.setMode(FIXED_POINT); s.tap(a->x1, a->y1);
+    check(s.fixedOpen() && approx(s.u.r.getPendingFixedPointDefaultX(), x0, 1e-9) && approx(s.u.r.getPendingFixedPointDefaultY(), y0, 1e-9),
+          "UI Sabit Nokta: diyalog ucun TAM koordinatıyla dolu");
+    s.answerFixedDefault();
+    check(a->x1 == x0 && a->y1 == y0, "UI Sabit Nokta: düzenlenmeden onay → uç kıpırdamadı (bit bit)");
+    s.setMode(FIXED_POINT); s.tap(a->x2, a->y2);
+    s.answerFixed(25.375, 12.5);
+    check(std::fabs(a->x2 - 25.375) < 1e-9 && std::fabs(a->y2 - 12.5) < 1e-9, "UI Sabit Nokta: (25.375, 12.5) tam");
+    s.sceneOk("UI sabit nokta");
+}
+
+static void test_ui_trim_and_extend() {
+    printf("test_ui_trim_and_extend\n");
+    ShapeBox box; UiSession s(box);
+    // Haç: yatay çizgi, dikey çizgi; yatayın sağ ucunu kırp
+    Line* h = s.drawLine(-60, 0 + 30, 60, 30);
+    Line* v = s.drawLine(0, -10, 0, 70);
+    if (!h || !v) { check(false, "UI kırp: çizgiler yok"); return; }
+    s.setMode(TRIM); s.tap(40, 30);
+    double maxX = -1e9;
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) if (std::fabs(l->y1 - 30) < 1e-6 && std::fabs(l->y2 - 30) < 1e-6) maxX = std::max({maxX, l->x1, l->x2});
+    check(std::fabs(maxX - 0.0) < 1e-6 && countLines(box) == 2, "UI Kırp: yatayın sağ parçası dikeyde biter (maxX " + std::to_string(maxX) + ")");
+    check(s.mode == TRIM, "UI Kırp: yapışkan mod");
+    s.sceneOk("UI kırp");
+    // Uzat: kısa çizgi dikeye kadar uzar
+    Line* k = s.drawLine(-50, 55, -20, 55);
+    if (!k) { check(false, "UI uzat: çizgi yok"); return; }
+    s.setMode(EXTEND); s.tap(-22, 55);
+    check(std::fabs(std::max(k->x1, k->x2) - 0.0) < 1e-6, "UI Uzat: sağ uç dikey çizgiye ulaşır (" + std::to_string(std::max(k->x1, k->x2)) + ")");
+    s.sceneOk("UI uzat");
+}
+
+static void test_ui_fillet_and_chamfer() {
+    printf("test_ui_fillet_and_chamfer\n");
+    ShapeBox box; UiSession s(box);
+    s.drawRect(-50, -30, 50, 40);
+    // Sağ üst köşe: üst kenar + sağ kenar → yuvarlat r=8
+    s.setMode(FILLET); s.tap(30, 40); s.tap(50, 20);
+    check(s.dialogOpen() && s.dialogTitle() == "Yuvarlatma yarıçapı", "UI Yuvarlat: iki kenar → yarıçap diyaloğu");
+    s.answer(8);
+    Arc* f = findArc(box);
+    check(f && std::fabs(f->getRadius() - 8) < 1e-9 && std::fabs(f->getCenterX() - 42) < 1e-4 && std::fabs(f->getCenterY() - 32) < 1e-4,
+          "UI Yuvarlat: r=8 yay köşeden 8 içeride");
+    check(s.mode == FILLET, "UI Yuvarlat: yapışkan");
+    s.sceneOk("UI yuvarlat");
+    // Sol alt köşe: pah 5
+    s.setMode(CHAMFER); s.tap(-30, -30); s.tap(-50, -10);
+    check(s.dialogOpen() && s.dialogTitle() == "Pah mesafesi", "UI Pah: iki kenar → mesafe diyaloğu");
+    const int before = countLines(box);
+    s.answer(5);
+    check(countLines(box) == before + 1, "UI Pah: bir pah kenarı eklendi");
+    bool found = false;
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) if (l->isChamferEdge) found = std::fabs(lineLen(l) - 5 * std::sqrt(2.0)) < 1e-6;
+    check(found, "UI Pah: pah kenarı 5√2 boyunda");
+    s.sceneOk("UI pah");
+}
+
+static void test_ui_offset() {
+    printf("test_ui_offset\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-50, 0 + 10, 50, 10);
+    Ring* c = s.drawCircle(0, -60, 20);
+    if (!a || !c) { check(false, "UI öteleme: şekil yok"); return; }
+    s.setMode(OFFSET); s.tap(0, 12);
+    check(s.dialogOpen() && s.dialogTitle() == "Öteleme mesafesi", "UI Öteleme: gövde → mesafe diyaloğu");
+    s.answer(7.5);
+    bool parallelAt = false;
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) if (l != a && std::fabs(perpDistD(l->x1, l->y1, a) - 7.5) < 1e-9 && std::fabs(perpDistD(l->x2, l->y2, a) - 7.5) < 1e-9 && l->y1 > a->y1) parallelAt = true;
+    check(parallelAt, "UI Öteleme: dokunulan tarafta (yukarı) 7.5 ötede kopya");
+    s.setMode(OFFSET); s.tap(0, -60 + 18);   // dairenin İÇİNE yakın
+    s.answer(5);
+    bool inner = false;
+    for (Shape* sh : box.shapes) if (auto* r = dynamic_cast<Ring*>(sh)) if (r != c && std::fabs(c->radius - r->radius - 5) < 1e-9 && r->x == c->x && r->y == c->y) inner = true;
+    check(inner, "UI Öteleme: daire içten → r 15");
+    s.sceneOk("UI öteleme");
+}
+
+static void test_ui_mirror_and_symmetric() {
+    printf("test_ui_mirror_and_symmetric\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(20, 10, 60, 40);
+    if (!a) { check(false, "UI aynala: çizgi yok"); return; }
+    s.setMode(MIRROR); s.tap(40, 25); s.tap(0, 120);   // Y ekseni
+    bool mirrored = false;
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) if (l != a &&
+        std::fabs(l->x1 + a->x1) < 1e-9 && std::fabs(l->y1 - a->y1) < 1e-9 && std::fabs(l->x2 + a->x2) < 1e-9 && std::fabs(l->y2 - a->y2) < 1e-9) mirrored = true;
+    check(mirrored, "UI Aynala: Y eksenine göre kopya");
+    s.sceneOk("UI aynala");
+    // Simetri: iki ayrı çizginin uçları, eksen = X ekseni
+    Line* p = s.drawLine(-70, 60, -40, 70);
+    Line* q = s.drawLine(-70, -50, -40, -80);
+    if (!p || !q) { check(false, "UI simetri: çizgiler yok"); return; }
+    const double qx1 = q->x1, qy1 = q->y1, px1 = p->x1, py1 = p->y1;
+    const int symBefore = countGc(box, GC_SYMMETRIC);   // Aynala kopyasını da Simetri kısıtlarıyla bağlar
+    s.setMode(SYMMETRIC); s.tap(p->x2, p->y2); s.tap(q->x2, q->y2); s.tap(-90, 0);
+    printf("  [ÖLÇÜM] simetri: p uç (%.12f, %.12f)  q uç (%.12f, %.12f)  gc=%d\n", p->x2, p->y2, q->x2, q->y2, countGc(box, GC_SYMMETRIC));
+    const double slideP = std::hypot(p->x1 - px1, p->y1 - py1), slideQ = std::hypot(q->x1 - qx1, q->y1 - qy1);
+    printf("  [ÖLÇÜM] simetri: KISITSIZ başlangıç uçlarının kayması p %.2e  q %.2e; q (%.4f,%.4f)-(%.4f,%.4f) boy %.4f (önce %.4f)\n", slideP, slideQ, q->x1, q->y1, q->x2, q->y2, lineLen(q), std::hypot(30.0, 30.0));
+    // BULGU 2 (2026-11-25): q'nun kısıtsız başlangıç ucu 11.24 birim kayıyordu (GC_SYMMETRIC hardPositionedGrips'te yoktu).
+    check(slideP < 1e-6 && slideQ < 1e-6, "UI Simetri: kısıta katılmayan uçlar YERİNDE kalır");
+    check(countGc(box, GC_SYMMETRIC) == symBefore + 1 && std::fabs(p->x2 - q->x2) < 1e-9 && std::fabs(p->y2 + q->y2) < 1e-9,
+          "UI Simetri: iki uç X eksenine göre simetrik");
+    s.sceneOk("UI simetri");
+}
+
+static void test_ui_array_rotate_scale() {
+    printf("test_ui_array_rotate_scale\n");
+    ShapeBox box; UiSession s(box);
+    Ring* c = s.drawCircle(-60, 60, 8);
+    if (!c) { check(false, "UI dizi: daire yok"); return; }
+    // Dizi: daire → adım vektörü (+25, 0) → adet 4
+    s.setMode(ARRAY); s.tap(-52, 60); s.tap(-27, 60);
+    check(s.dialogOpen(), "UI Dizi: şekil + adım → adet diyaloğu (" + s.dialogTitle() + ")");
+    s.answer(4);
+    check(countRings(box) == 4, "UI Dizi: 4 daire (" + std::to_string(countRings(box)) + ")");
+    s.sceneOk("UI dizi");
+    // Döndür: çizgi, pivot = orijin, 90°, 2 örnek
+    Line* a = s.drawLine(20, -20, 60, -20);
+    if (!a) { check(false, "UI döndür: çizgi yok"); return; }
+    s.setMode(ROTATE); s.tap(40, -20); s.tap(0, 0);
+    check(s.u.r.isPendingRotateRequest(), "UI Döndür: şekil + pivot → açı diyaloğu");
+    s.answerRotate(90, 2, false);
+    bool rotated = false;
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) if (l != a &&
+        std::fabs(l->x1 - (-a->y1)) < 1e-9 && std::fabs(l->y1 - a->x1) < 1e-9 && std::fabs(l->x2 - (-a->y2)) < 1e-9 && std::fabs(l->y2 - a->x2) < 1e-9) rotated = true;
+    check(rotated, "UI Döndür: kopya, orijinalin orijin etrafında tam 90° dönmüşü (1e-9)");
+    s.sceneOk("UI döndür");
+    // Ölçekle: bağımsız daire, pivot merkezi, ×2 yerinde
+    Ring* d = s.drawCircle(60, 60, 10);
+    if (!d) { check(false, "UI ölçekle: daire yok"); return; }
+    const double r0 = d->radius, cx0 = d->x, cy0 = d->y;
+    s.setMode(SCALE); s.tap(70, 60); s.tap(60, 30);   // pivot: boş alan (60,30)
+    check(s.u.r.isPendingScaleRequest(), "UI Ölçekle: şekil + pivot → katsayı diyaloğu");
+    s.answerScale(2, false);
+    check(std::fabs(d->radius - 2 * r0) < 1e-9 && std::fabs(d->y - (30 + 2 * (cy0 - 30))) < 1e-4 && std::fabs(d->x - cx0) < 1e-4,
+          "UI Ölçekle: yerinde ×2 (yarıçap tam), merkez pivottan 2 kat uzakta");
+    s.sceneOk("UI ölçekle");
+}
+
+static void test_ui_delete_constraint_by_icon() {
+    printf("test_ui_delete_constraint_by_icon\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-50, 30, 40, 34);
+    if (!a) { check(false, "UI kısıt sil: çizgi yok"); return; }
+    s.setMode(HORIZONTAL); s.tap(0, 32);
+    if (countGc(box, GC_HORIZONTAL) != 1) { check(false, "UI kısıt sil: Yatay eklenemedi"); return; }
+    float ix = 0, iy = 0;
+    const bool anchor = ConstraintHitTester::constraintIconAnchor(box.geometricConstraints[0], 0, 1.0f, ix, iy);
+    s.setMode(DELETE_CONSTRAINT); s.tap(ix, iy);
+    check(anchor && countGc(box, GC_HORIZONTAL) == 0, "UI Kısıt Sil: ikona dokunuş Yatay'ı siler");
+    check(s.mode == DELETE_CONSTRAINT, "UI Kısıt Sil: yapışkan");
+    s.sceneOk("UI kısıt sil");
+}
+
+static void test_ui_dimension_label_edit_and_drag() {
+    printf("test_ui_dimension_label_edit_and_drag\n");
+    ShapeBox box; UiSession s(box);
+    Line* a = s.drawLine(-40, 20, 40, 20);
+    if (!a) { check(false, "UI etiket: çizgi yok"); return; }
+    s.setMode(LENGTH); s.tap(0, 20); s.answer(60);
+    int gi = -1;
+    for (int i = 0; i < (int)box.geometricConstraints.size(); ++i) if (box.geometricConstraints[i].type == GC_LENGTH) gi = i;
+    float lx = 0, ly = 0;
+    const bool hasLabel = gi >= 0 && ConstraintHitTester::dimensionLabelAnchor(box.geometricConstraints[gi], 1.0f, lx, ly);
+    const int hit = s.u.r.hitTestDimensionAt(UiRig::sx(lx), UiRig::sy(ly));
+    check(hasLabel && hit == gi, "UI etiket: etiketin üstüne dokunuş o ölçüyü bulur (" + std::to_string(hit) + ")");
+    if (hit != gi) return;
+    // Kısa dokunuş → düzenleme diyaloğu
+    s.u.r.beginDimensionEdit(hit); s.frame();
+    check(s.dialogOpen() && approx(s.dialogDefault(), 60, 1e-9), "UI etiket: düzenleme diyaloğu mevcut değerle (60)");
+    s.answer(72.5);
+    check(std::fabs(lineLen(a) - 72.5) < 1e-9 && countGc(box, GC_LENGTH) == 1, "UI etiket: değer düzenlendi, ölçü çoğalmadı");
+    // Uzun basma → sürükle: etiket kayar, geometri kıpırdamaz
+    const std::string geomBefore = std::to_string(a->x1) + std::to_string(a->y1) + std::to_string(a->x2) + std::to_string(a->y2);
+    ConstraintHitTester::dimensionLabelAnchor(box.geometricConstraints[gi], 1.0f, lx, ly);
+    s.u.r.beginDimensionDrag(gi); s.frame();
+    for (int k = 1; k <= 8; ++k) { s.u.r.updateDimensionDrag(UiRig::sx(lx), UiRig::sy(ly + 2.0 * k)); s.frame(); }
+    s.u.r.endDimensionDrag(); s.frame();
+    float lx2 = 0, ly2 = 0;
+    ConstraintHitTester::dimensionLabelAnchor(box.geometricConstraints[gi], 1.0f, lx2, ly2);
+    const std::string geomAfter = std::to_string(a->x1) + std::to_string(a->y1) + std::to_string(a->x2) + std::to_string(a->y2);
+    check(std::hypot(lx2 - lx, ly2 - ly) > 5 && geomBefore == geomAfter, "UI etiket: sürükleme etiketi taşır, çizgiye dokunmaz");
+    s.sceneOk("UI ölçü etiketi");
+}
+
+static void test_ui_box_select_and_delete() {
+    printf("test_ui_box_select_and_delete\n");
+    ShapeBox box; UiSession s(box);
+    s.drawLine(-60, 40, -30, 60);
+    s.drawLine(-50, 10, -20, 20);
+    Line* far = s.drawLine(40, -40, 70, -60);
+    s.setMode(BOX_SELECT); s.drag(-80, 80, -10, 0);
+    int sel = 0; for (Shape* sh : box.shapes) if (sh->isSelected()) ++sel;
+    check(sel == 2 && !(far && far->isSelected()), "UI Kutu seçimi: kutu içindeki 2 çizgi seçili, dışarıdaki değil (" + std::to_string(sel) + ")");
+    box.deleteSelected(); s.u.r.onSceneReplaced(); s.frame();
+    check(countLines(box) == 1, "UI Kutu seçimi + Sil: 1 çizgi kalır");
+    s.sceneOk("UI kutu seçimi");
+}
+
+// BULGU 1 (2026-11-25): Döndür/Ölçekle'de pivot için şeklin KENDİ grip'ine dokunmak seçimi iptal ediyordu.
+// Artık yalnız GÖVDEYE dokunuş iptal eder; merkez/uç pivot olur.
+static void test_ui_rotate_scale_pivot_on_own_grip() {
+    printf("test_ui_rotate_scale_pivot_on_own_grip\n");
+    ShapeBox box; UiSession s(box);
+    Ring* d = s.drawCircle(40, 50, 10);
+    if (!d) { check(false, "UI kendi merkezi: daire yok"); return; }
+    const double cx = d->x, cy = d->y, r0 = d->radius;
+    s.setMode(SCALE); s.tap(cx + r0, cy); s.tap(cx, cy);   // gövde, sonra KENDİ merkezi
+    check(s.u.r.isPendingScaleRequest(), "UI Ölçekle: daire + kendi merkezi → katsayı diyaloğu (eskiden iptal)");
+    s.answerScale(2, false);
+    check(d->x == cx && d->y == cy && std::fabs(d->radius - 2 * r0) < 1e-12, "UI Ölçekle: kendi merkezi etrafında ×2, merkez bit bit sabit");
+    s.sceneOk("UI ölçekle kendi merkezi");
+    d = lastRingOf(box);   // sceneOk'taki geri al/yinele sahneyi yeniden yükler → eski işaretçi bayat
+    if (!d) { check(false, "UI kendi merkezi: geri al/yinele sonrası daire yok"); return; }
+    // Gövdeye ikinci dokunuş hâlâ iptal
+    s.setMode(SCALE); s.tap(d->x + d->radius, d->y); s.tap(d->x - d->radius, d->y);
+    check(!s.dialogOpen(), "UI Ölçekle: aynı dairenin GÖVDESİNE ikinci dokunuş iptal eder");
+    // Çizgi kendi ucu etrafında 90°
+    Line* a = s.drawLine(-60, -20, -20, -20);
+    if (!a) { check(false, "UI kendi ucu: çizgi yok"); return; }
+    const int lines0 = countLines(box);
+    s.setMode(ROTATE); s.tap(-40, -20); s.tap(a->x1, a->y1);
+    check(s.u.r.isPendingRotateRequest(), "UI Döndür: çizgi + kendi ucu → açı diyaloğu (eskiden iptal)");
+    s.answerRotate(90, 2, false);
+    bool ok = false;
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) if (l != a && !l->isConstruction &&
+        l->x1 == a->x1 && l->y1 == a->y1 && std::fabs(l->x2 - a->x1) < 1e-9 && std::fabs(l->y2 - (a->y1 + (a->x2 - a->x1))) < 1e-9) ok = true;
+    check(ok && countLines(box) > lines0, "UI Döndür: kopya kendi ucu etrafında tam 90° (1e-9)");
+    s.sceneOk("UI döndür kendi ucu");
+    // Yay kendi merkezi etrafında tam tur 3 örnek
+    s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_ARC); s.frame();
+    // (Yay aracı: merkez dokunuşu + uçtan uca sürükleme — test_constraints'teki tarifle aynı)
+    s.tap(-50, 60); s.u.ev(ACTION_DOWN, -30, 60); s.frame(); s.u.ev(ACTION_MOVE, -40, 77); s.frame(); s.u.ev(ACTION_UP, -50, 80); s.frame();
+    Arc* arc = lastArcOf(box);
+    if (!arc) { check(false, "UI kendi merkezi: yay çizilemedi"); return; }
+    const int arcs0 = countArcs(box);
+    s.setMode(ROTATE); s.tap(arc->getCenterX() + arc->getRadius() * std::cos(M_PI / 4), arc->getCenterY() + arc->getRadius() * std::sin(M_PI / 4));
+    s.tap(arc->getCenterX(), arc->getCenterY());
+    check(s.u.r.isPendingRotateRequest(), "UI Döndür: yay + kendi merkezi → diyalog");
+    s.answerRotate(0, 3, true);
+    check(countArcs(box) == arcs0 + 2, "UI Döndür: yay kendi merkezi etrafında 3'lü tam tur (" + std::to_string(countArcs(box) - arcs0) + " kopya)");
+    s.sceneOk("UI döndür yay kendi merkezi");
+    // Halka kendi merkezi etrafında döndürülürse kopyalar ÜST ÜSTE biner: ne oluyor? (ölçüm)
+    Ring* c = s.drawCircle(-60, -70, 8);
+    if (!c) return;
+    const int rings0 = countRings(box);
+    s.setMode(ROTATE); s.tap(c->x + c->radius, c->y); s.tap(c->x, c->y);
+    s.answerRotate(90, 2, false);
+    const std::string w = s.warning();
+    check(countRings(box) == rings0 && !w.empty(), "UI Döndür: halka kendi merkezi etrafında → üst üste kopya YOK, uyarı var (" + w + ")");
+    s.sceneOk("UI döndür halka kendi merkezi");
+}
+
+// ── RASTGELE SENARYO ÜRETECİNİN BULDUĞU HATALAR (2026-11-25/26; docs/history/h6). Diziler üretecin küçülttüğü
+// en kısa tekrarlar (ekran koordinatları üretecin bastığı gibi). ──
+
+// A: dikdörtgenin yatay kenarına Dikey → eskiden Yatay silinip köşeler kopuyordu (artık 0.6, uyarısız).
+static void test_fuzz_found_vertical_on_rect_edge_is_rejected() {
+    printf("test_fuzz_found_vertical_on_rect_edge_is_rejected\n");
+    ShapeBox box; UiSession s(box, /*snap=*/false);
+    s.drawRect(8.2290054933047543, 38.118375655024607, -38.430979567160165, 20.366948594260425);
+    const std::string before = box.save();
+    s.setMode(8); s.tap(-10.270533779922719, 38.118373870849609);
+    const std::string w = s.warning();
+    check(!w.empty() && box.save() == before, "Dikdörtgen kenarına Dikey: reddedilir, uyarı verilir, sahne + kısıtlar bire bir aynı");
+    s.sceneOk("Dikdörtgen kenarına Dikey");
+}
+
+// A2: fırlayan çözüm kendi tutarlılık sınırını gevşetiyordu (çizgi y = −64 933, artık 11, uyarısız).
+static void test_fuzz_found_runaway_coincident_is_rejected() {
+    printf("test_fuzz_found_runaway_coincident_is_rejected\n");
+    // Sahne: özgün dizinin (çizgi, çizgi, Yatay Mesafe, Dikey, Öteleme) Çakışık'tan önceki hâli — dosyadan (2026-11-29: Yatay/
+    // Dikey'in bağlı çizgide adımlı yaklaşması Dikey adımının sonucunu değiştirdi, dokunuşlar artık o noktalara düşmüyordu).
+    std::ifstream in("data/fuzz_runaway_coincident.json");
+    if (!in) { check(false, "Kaçak Çakışık: data/fuzz_runaway_coincident.json okunamadı (test dizininden koşun)"); return; }
+    std::stringstream buf; buf << in.rdbuf();
+    ShapeBox box; box.load(buf.str(), false);
+    UiSession s(box, /*snap=*/true);
+    s.u.r.onSceneReplaced(); s.frame();
+    const std::string before = box.save();
+    s.setMode(20); s.tap(51.221336746607264, 50.731029848822097); s.tap(-3.1923471878483309e-12, -91.902123193102682);
+    const std::string w = s.warning();
+    check(!w.empty() && box.save() == before, "Mesafeyle çelişen Çakışık: reddedilir, sahne bire bir aynı (fırlama yok)");
+    s.sceneOk("Fırlayan çakışık");
+}
+
+// B: yay ucu dosyaya ham Snap noktası olarak yazılıyordu (gerçek uçtan 1.15 birim).
+static void test_fuzz_found_arc_end_saved_on_circle() {
+    printf("test_fuzz_found_arc_end_saved_on_circle\n");
+    ShapeBox box; UiSession s(box, /*snap=*/true);
+    s.drawRect(8.1472000820262167, -11.526630116403027, -12.073051918325739, 42.478157230973693);
+    fuzzArc(s, 10.619256555120629, -92.796982757685981, 15.585759665628395, 86.985642448438114, -204.03851951491274);
+    Arc* a = lastArcOf(box);
+    double worst = a ? 0 : 1e9;
+    if (a) for (ShapeType g : {START_POINT, END_POINT}) {
+        double x, y; box.getGripPosition(a, g, x, y);
+        worst = std::max(worst, std::fabs(std::hypot(x - a->getCenterX(), y - a->getCenterY()) - a->getRadius()));
+    }
+    const json j = json::parse(box.save());
+    double fileWorst = 0;
+    for (const auto& sh : j["shapes"]) if (sh["type"] == "Arc") for (const char* k : {"s", "e"}) {
+        const double x = sh[std::string(k) + "x"].get<double>(), y = sh[std::string(k) + "y"].get<double>();
+        fileWorst = std::max(fileWorst, std::fabs(std::hypot(x - sh["cx"].get<double>(), y - sh["cy"].get<double>()) - std::hypot(sh["sx"].get<double>() - sh["cx"].get<double>(), sh["sy"].get<double>() - sh["cy"].get<double>())));
+    }
+    check(a && worst < 1e-9 && fileWorst < 1e-9, "Yay uçları çemberin üzerinde — bellekte ve DOSYADA (1e-9)");
+    s.sceneOk("Snap'li yay ucu");
+}
+
+// C: köşeyi kendi kenarına "Nokta Şekil Üzerinde" → fazlalık oturumda kalıyor, yüklemede siliniyordu.
+static void test_fuzz_found_redundant_point_on_shape_dropped_live() {
+    printf("test_fuzz_found_redundant_point_on_shape_dropped_live\n");
+    ShapeBox box; UiSession s(box, /*snap=*/false);
+    s.drawRect(-46.727230087644344, -85.071817583965355, 11.571455479846996, -53.304663531730881);
+    s.setMode(20); s.tap(-46.72723388671875, -85.07180785809976); s.tap(-27.793357497466552, -85.071807858096307);
+    check(countGc(box, GC_POINT_ON_SHAPE) == 0, "Köşe kendi kenarına: fazlalık Nokta Şekil Üzerinde oturumda da tutulmaz");
+    s.sceneOk("Fazlalık Nokta Şekil Üzerinde");
+}
+
+// Pair: Döndür kopyaları + Paralel → donmasız son deneme tutarsız sonucu kabul ediyordu (artık 0.24).
+static void test_fuzz_found_parallel_free_attempt_must_satisfy() {
+    printf("test_fuzz_found_parallel_free_attempt_must_satisfy\n");
+    ShapeBox box; UiSession s(box, /*snap=*/false);
+    s.drawRect(-68.01043734210063, -68.013846360113462, -36.857271771992714, -15.692376167332306);
+    s.setMode(26); s.tap(-50.376305413568474, -15.692378997802734); s.tap(-36.857269287109375, -15.692378997802734); s.answerRotate(15.786211066336975, 3, false);
+    s.setMode(9); s.tap(-39.564675027539081, -70.829983690812483); s.tap(-45.166798495449733, -61.67162198337045);
+    s.sceneOk("Döndür + Paralel");
+}
+
+// Uzat: taşınan uca bağlı Simetri bırakılmıyordu (artık 78, uyarısız).
+static void test_fuzz_found_extend_releases_symmetric() {
+    printf("test_fuzz_found_extend_releases_symmetric\n");
+    ShapeBox box; UiSession s(box, /*snap=*/false);
+    fuzzArc(s, 62.593189655431189, -108.39508463366191, 9.2685279576680468, 58.888741106832917, -52.75309883611186);
+    fuzzArc(s, 57.155123634301901, -39.756720078592878, 26.596032502911111, 120.94287005248856, 69.07195433876592);
+    s.drawLine(67.839669297225385, 1.6457164359175351, -54.357945867347524, -18.352153286593904);
+    s.setMode(20); s.tap(62.593185424804688, -108.39508056640625); s.tap(-54.357944488525391, -18.35215950012207);
+    s.drawLine(2.9589019385610698, 15.026824659303315, -53.768508408243306, 29.462709870041635);
+    s.setMode(27); s.tap(64.493592009469253, -68.535570500335709); s.tap(19.508422615578951, 98.504742674263497); s.answerScale(1.321053678098123, false);
+    s.setMode(SELECT); s.drag(80.534522892370731, -88.641905747357839, 79.590909663232821, -107.01640220586783);
+    s.setMode(32); s.tap(82.412981851180348, -47.82573605327854); s.tap(43.479896545410156, -16.945821762084961); s.tap(-25.517381090209113, 22.273410969597993);
+    s.drawRect(-24.968359222450204, -39.507110685328385, -0.27665104618485259, -85.592395872763802);
+    s.setMode(12); s.tap(-24.968355178833008, -39.507106781005859); s.tap(69.670761630282612, -23.628907113188209); if (s.dialogOpen()) s.answer(s.dialogDefault() * 1.3028988083912396);
+    s.setMode(19); s.tap(75.364018274924348, 8.202947510423467);
+    s.sceneOk("Uzat + Simetri");
+}
+
+// Tohum 11 (2026-11-26, F → G): dikey çizgi + yay köşesine Yuvarlat R 6.04 → yan zincirdeki 7 birimlik çizgi 755'e
+// fırlıyor, Paralel 2.6e-3 artıkla bozuk kalıyordu, uyarı yoktu. Önce kapı eklendi (ShapeBox::runCornerToolGuarded:
+// tutarsızsa REDDET + GERİ AL); KÖK sonra bulundu: kırpılan #6'nın bir önceki adımda eklenen Eşit Uzunluk'u (#6 = #8)
+// bırakılmıyordu (Uzunluk bırakılıyordu). Kullanıcı kararı: Uzat/Yuvarlat/Pah Eşit Uzunluk'u da bırakır → Yuvarlat
+// tutarlı olarak BAŞARIR. Kapı güvenlik ağı olarak kalır.
+static void test_fuzz_found_fillet_releases_equal_length() {
+    printf("test_fuzz_found_fillet_releases_equal_length\n");
+    ShapeBox box; UiSession s(box, /*snap=*/true);
+    s.drawRect(-8.6628224432445364, 78.182892059974364, 30.498922271281806, 37.532117560891677);
+    s.setMode(27); s.tap(16.840829340531087, 37.532115936279297); s.tap(11.952412737640671, 74.719909236664307); s.answerScale(0.79838058763549247, false); fuzzCloseDialogs(s);
+    s.setMode(21); s.tap(26.759585760000078, 64.692035540351725); s.tap(15.204707837321422, 77.484703108682382); s.answer(6.5937922509334719) || s.cancelDialog(); fuzzCloseDialogs(s);
+    s.setMode(13); s.tap(23.358836428469736, 76.660015915148463); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.85032935492870498); fuzzCloseDialogs(s);
+    s.setMode(25); s.tap(8.9858785254399596, 77.098128450655537); s.tap(-0.50414912657683786, 92.43848174656253); s.answer(3) || s.cancelDialog(); fuzzCloseDialogs(s);
+    s.setMode(18); s.tap(-18.980049133300653, 107.77882303074331); fuzzCloseDialogs(s);
+    s.setMode(24); s.tap(26.369844065813954, 57.726275760146557); s.tap(5.790752537418683e-15, 56.180818439251148); fuzzCloseDialogs(s);
+    s.setMode(23); s.tap(-7.4036610307697757, 77.450826649462996); s.answer(10.154978271466867) || s.cancelDialog(); fuzzCloseDialogs(s);
+    s.setMode(17); s.tap(6.4439581594470861, 105.28830529640696); fuzzCloseDialogs(s);
+    s.setMode(12); s.tap(7.4438053208998483, 75.710577379323794); s.tap(-64.954248989383132, 0); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.77178659138927319); fuzzCloseDialogs(s);
+    s.setMode(SELECT); s.drag(-13.674699756390758, 17.596735597799753, 8.8913929105055516, 9.8137717999058367);
+    s.setMode(18); s.tap(-3.8720784425182808, 86.831944820960402); fuzzCloseDialogs(s);
+    s.setMode(26); s.tap(-3.8720471078731569, 71.230924474968873); s.tap(62.77602125336756, -77.611380557473211); s.answerRotate(20.027283002185538, 2, false); fuzzCloseDialogs(s);
+    s.setMode(8); s.tap(-8.413545790966479, 107.77882303073197); fuzzCloseDialogs(s);
+    s.setMode(10); s.tap(-8.5985746561221443, 110.54063333343188); s.tap(-3.8776493821899161, 71.077798329612278); fuzzCloseDialogs(s);
+    int eq0 = 0; for (auto& g : box.geometricConstraints) eq0 += g.type == GC_EQUAL_LENGTH;
+    const int arcs0 = countArcs(box);
+    s.setMode(21); s.tap(-8.5980008295022241, 102.66855511026412); s.tap(-11.697690022967844, 82.061746783835673);
+    const bool asked = s.dialogOpen();
+    s.answer(6.0401284600567093) || s.cancelDialog();
+    fuzzCloseDialogs(s);
+    int eq1 = 0; for (auto& g : box.geometricConstraints) eq1 += g.type == GC_EQUAL_LENGTH;
+    Arc* fa = lastArcOf(box);
+    bool radiusDim = false; for (auto& g : box.geometricConstraints) radiusDim = radiusDim || (g.type == GC_RADIUS && g.shape == fa);
+    check(asked, "Yuvarlat tohum 11: yarıçap diyaloğu açıldı");
+    check(countArcs(box) == arcs0 + 1 && fa && std::fabs(fa->getRadius() - 6.0401284600567093) < 1e-9 && radiusDim,
+          "Yuvarlat tohum 11: yay eklendi, R 6.0401 ölçülü (1e-9)");
+    check(eq1 == eq0 - 1, "Yuvarlat tohum 11: kırpılan çizginin Eşit Uzunluk'u bırakıldı (" + std::to_string(eq0) + " → " + std::to_string(eq1) + ")");
+    s.sceneOk("Yuvarlat tohum 11");
+}
+
+// Tohum 4 (2026-11-26, G): Döndür'ün yardımcı kolu (kollar birbirine Eşit Uzunluk) daireye uzatılınca Eşit Uzunluk
+// bırakılmıyordu → artık 25, uyarı yok; yeniden yüklemede daire yarıçapı 14.57 → 10.72. Uzunluk ile aynı sınıf: bırakılır.
+static void test_fuzz_found_extend_releases_equal_length() {
+    printf("test_fuzz_found_extend_releases_equal_length\n");
+    ShapeBox box; UiSession s(box, /*snap=*/true);
+    // 2026-12-02: Ölçekle pinli grubu artık GERÇEKTEN ölçekleyip ötelediği için (eskiden dikdörtgeni x'te geriyordu, metamorfik
+    // tohum 66) Döndür grubu +37.061 x'e kayar; daire ve Uzat dokunuşu aynı kadar kaydırıldı (kol–daire düzeni aynı).
+    Ring* c = s.drawCircle(-77.670574237413518 + 37.061, 53.110535419950821, 14.574257391038874);
+    if (!c) { check(false, "Uzat + Eşit Uzunluk: daire yok"); return; }
+    const double r0 = c->radius;
+    s.drawLine(-78.53297787378952, -39.544592867086848, -28.12112587826352, 26.987935996073759);
+    s.setMode(26); s.tap(-51.370368015980191, -3.69593887717852); s.tap(28.810430914426902, -113.1083318676352); s.answerRotate(113.70403069013885, 2, false); fuzzCloseDialogs(s);
+    s.drawRect(-1.5144778084646475, 81.165758397459342, -28.131642319493114, 34.572794971177458);
+    s.setMode(27); s.tap(-2.4881520145497647e-10, 25.885042183986052); s.tap(76.66187286454435, 3.5658135446906271e-12); s.answerScale(1.4834322302951128, false); fuzzCloseDialogs(s);
+    int eq0 = 0; for (auto& g : box.geometricConstraints) eq0 += g.type == GC_EQUAL_LENGTH;
+    s.setMode(19); s.tap(-65.776606654823013 + 37.061, 21.038776980747304); fuzzCloseDialogs(s);
+    int eq1 = 0; bool onCircle = false; Shape* extended = nullptr;
+    for (auto& g : box.geometricConstraints) {
+        eq1 += g.type == GC_EQUAL_LENGTH;
+        if (g.type == GC_POINT_ON_SHAPE && g.shapeB == c) { onCircle = true; extended = g.shape; }
+    }
+    // KULLANICI KARARI (2026-11-27): Uzat YARDIMCI (isConstruction) çizgiyi de hedef alabilir — bu davranış istenen.
+    check(extended && extended->isConstruction, "Uzat + Eşit Uzunluk: uzatılan, Döndür'ün YARDIMCI kolu (kullanıcı kararı: izinli)");
+    check(onCircle && eq1 == eq0 - 1, "Uzat + Eşit Uzunluk: kol daireye uzadı, kolun Eşit Uzunluk'u bırakıldı (" + std::to_string(eq0) + " → " + std::to_string(eq1) + ")");
+    check(c->radius == r0, "Uzat + Eşit Uzunluk: daire yarıçapı bit bit aynı");
+    s.sceneOk("Uzat + Eşit Uzunluk");
+}
+
+// Tohum 4 (2026-11-26, ikinci tekrar, 21 eylem): son dokunuş Dikey bir çizgiyi Yatay'a çeviriyor (90° döndürür); zincirin
+// uzak ucunda (Dikey kenar) 4.2e-3 artık kalıyor, eski sınır (1e-5 × açıklık + float tabanı) bunu "tutarlı" sayıp uyarısız
+// KABUL ediyordu. Kullanıcı kararı: genel sınır 1e-6 × açıklık, float tabanı yok → REDDET + GERİ AL + uyarı.
+// K1 (2026-11-28): bu sahne eskiden oturumun 130 birimlik bir Çakışık sıçramasıyla (adımlı yaklaşma öncesi) oluşuyordu;
+// adımlı yaklaşma o adımda başka bir sahne verdiği için son adım artık tutarlı çözülüyor. Ret kuralı, o zamanki sahneden
+// (data/fuzz_seed4_horizontal_far_chain.json, son adımdan önceki hâl) sınanır.
+static void test_fuzz_found_horizontal_far_chain_rejected() {
+    printf("test_fuzz_found_horizontal_far_chain_rejected\n");
+    std::ifstream in("data/fuzz_seed4_horizontal_far_chain.json");
+    if (!in) { check(false, "Yatay uzak zincir: data/fuzz_seed4_horizontal_far_chain.json okunamadı (test dizininden koşun)"); return; }
+    std::stringstream buf; buf << in.rdbuf();
+    ShapeBox box; box.load(buf.str(), false);
+    UiSession s(box, /*snap=*/true);
+    s.u.r.onSceneReplaced();
+    const std::string before = box.save();
+    s.setMode(7); s.tap(-19.490819460489192, -76.122115973058783);
+    const std::string w = s.warning();
+    fuzzCloseDialogs(s);
+    check(!w.empty(), "Yatay uzak zincir: tutarsız sonuç uyarıyla reddedildi (" + w + ")");
+    // Yüklenen yayın uç koordinatı dosyadan okunur, geri yüklemede merkez/yarıçap/açıdan yeniden hesaplanır (son bit).
+    std::string why;
+    check(UiSession::jsonClose(json::parse(box.save()), json::parse(before), 1e-12, "$", &why), "Yatay uzak zincir: sahne işlem öncesine döndü (1e-12) " + why);
+    s.sceneOk("Yatay uzak zincir reddi");
+}
+
+// Tohum 19 (2026-11-26, H): Pah'ın sanal köşe noktası #4 üzerinde ("Nokta Şekil Üzerinde"); NŞÜ aracıyla #4'ün UCUNA
+// bağlanmak isteniyor, çözücü reddediyor. linkCoincident fazlalık NŞÜ'yü silmişti, ret yalnız grupları geri yüklüyordu →
+// sahnede geçmişe yazılmamış değişiklik, geri al → yinele 12 ≠ 13 kısıt. Artık kısıt listesi de geri yüklenir.
+static void test_fuzz_found_rejected_coincident_restores_constraints() {
+    printf("test_fuzz_found_rejected_coincident_restores_constraints\n");
+    ShapeBox box; UiSession s(box, /*snap=*/true);
+    s.drawRect(42.504894971652774, 50.486728402624351, -3.7556781010392939, 96.871130393361213);
+    s.setMode(10); s.tap(13.272674087233243, 96.871124267578125); s.tap(42.504894256591797, 73.507008709427737); fuzzCloseDialogs(s);
+    s.setMode(22); s.tap(23.058457788358695, 54.366230010895698); s.tap(4.0913037204280336e-11, 75.489409294106366); s.answer(7.4406095729764417) || s.cancelDialog(); fuzzCloseDialogs(s);
+    s.setMode(SELECT); s.drag(3.9624355761302676, 57.844404007788, -13.605161878033869, 50.138246334256557);
+    s.setMode(21); s.tap(5.0228624241800439, 52.555992420603332); s.tap(-1.8609656192160845e-24, 81.943480635349076); s.answer(7.0338270848590376) || s.cancelDialog(); fuzzCloseDialogs(s);
+    const std::string before = box.save();
+    const size_t undoDepth = box.history.undoStack.size();
+    s.setMode(20); s.tap(7.4406142036520047, 50.164534837409029); s.tap(0.25398626487076204, 58.645565227452643);
+    const std::string w = s.warning();
+    fuzzCloseDialogs(s);
+    check(!w.empty(), "Reddedilen çakışıklık: uyarı var (" + w + ")");
+    check(box.save() == before, "Reddedilen çakışıklık: sahne (silinen Nokta Şekil Üzerinde dahil) bire bir geri geldi");
+    check(box.history.undoStack.size() == undoDepth, "Reddedilen çakışıklık: geçmişe yazılmadı");
+    s.sceneOk("Reddedilen çakışıklık");
+}
+
+// Seçileni Sil: köşedeki Mesafe ölçüsü köşenin hangi kenarının ucuna bağlıysa o kenar silinince düşüyordu (2026-11-27,
+// metamorfik test; Kırp'taki kuralın aynısı). Artık köşe noktası öbür kenarda yaşıyorsa ölçüyü o devralır.
+static void test_delete_edge_keeps_corner_distance() {
+    printf("test_delete_edge_keeps_corner_distance\n");
+    for (int which = 0; which < 2; ++which) {
+        ShapeBox box; UiSession s(box, false);
+        s.drawRect(-20, -15, 20, 15);
+        Ring* c = s.drawCircle(60, 60, 5);
+        // (20, 15) köşesinin iki kenarı: sağ (dikey) ve üst (yatay)
+        Line* right = nullptr; Line* top = nullptr; ShapeType gr = NONE;
+        for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) {
+            const bool vert = std::fabs(l->x1 - l->x2) < 1e-9, horz = std::fabs(l->y1 - l->y2) < 1e-9;
+            if (vert && std::fabs(l->x1 - 20) < 1e-3) right = l;   // dokunuş float: köşe ~1e-5 içinde
+            if (horz && std::fabs(l->y1 - 15) < 1e-3) top = l;
+        }
+        if (!right || !top || !c) { check(false, "Sil + köşe mesafesi: sahne kurulamadı"); return; }
+        gr = std::fabs(right->y1 - 15) < 1e-3 ? START_POINT : END_POINT;
+        double cx0, cy0, kx, ky;
+        box.getGripPosition(c, CENTER_POINT_RING, cx0, cy0); box.getGripPosition(right, gr, kx, ky);
+        const double d0 = std::hypot(cx0 - kx, cy0 - ky);
+        check(box.addDistance(c, CENTER_POINT_RING, right, gr, GC_DISTANCE_DIRECT, d0), "Sil + köşe mesafesi: ölçü sağ kenarın ucuna kondu");
+        // which 0: ölçüyü taşıyan SAĞ kenar silinir; 1: öbür (üst) kenar silinir
+        s.setMode(SELECT);
+        if (which == 0) s.tap(20, 0); else s.tap(0, 15);   // gövdeye dokun → yalnız o kenar seçili
+        const size_t n0 = box.shapes.size();
+        fuzzDeleteSelected(s);
+        check(box.shapes.size() == n0 - 1, "Sil + köşe mesafesi: yalnız bir kenar silindi");
+        Line* survivor = which == 0 ? top : right;
+        bool found = false;
+        for (auto& g : box.geometricConstraints)
+            if (g.type == GC_DISTANCE_DIRECT && ((g.shape == c && g.shapeB == survivor) || (g.shapeB == c && g.shape == survivor))) found = true;
+        check(found, std::string("Sil + köşe mesafesi: ") + (which == 0 ? "sağ" : "üst") + " kenar silindi, ölçü köşede (öbür kenarda) duruyor");
+        s.sceneOk(std::string("Sil + köşe mesafesi ") + (which == 0 ? "sağ" : "üst"));
+    }
+}
+
+// Fuzz tohum 27 (2026-11-27): Nokta Şekil Üzerinde'nin GRUP ön taşıması (metamorfik düzeltme) 42 üyeli pivot grubunu
+// (Döndür kopyaları) 60 birim birlikte taşıyınca 2.4e-5 platosuna oturuyordu; yeniden yükleme 1e-3 kaydırıyordu. Artık
+// plato görülünce yalnız-sahip ön taşıması da denenir, iyisi tutulur (bkz. PointOnShapeConstraint.cpp).
+// K1 (2026-11-28): sahne eskiden 6. adımdaki 85 birimlik bir Çakışık sıçramasıyla oluşuyordu; adımlı yaklaşma o adımda başka
+// bir sahne verdiğinden sonraki Dizi/Döndür adımları başka şekillere dokunuyor. Son adım, o zamanki sahneden sınanır
+// (data/fuzz_seed27_point_on_shape_plateau.json, son adımdan önceki hâl). NOT: yaklaşma ucu önce hedefe götürdüğü için grup ön
+// taşıması artık ~0 mesafe kat ediyor ve plato bu adımda hiç oluşmuyor — test SONUCU (kabul + platosuz) korur; yalnız-sahip
+// yedek denemesini tek başına korumaz (yaklaşma ulaşamayınca o yol yine çalışır).
+static void test_fuzz_found_point_on_shape_group_premove_plateau() {
+    printf("test_fuzz_found_point_on_shape_group_premove_plateau\n");
+    std::ifstream in("data/fuzz_seed27_point_on_shape_plateau.json");
+    if (!in) { check(false, "Tohum 27: data/fuzz_seed27_point_on_shape_plateau.json okunamadı (test dizininden koşun)"); return; }
+    std::stringstream buf; buf << in.rdbuf();
+    ShapeBox box; box.load(buf.str(), false);
+    UiSession s(box, /*snap=*/true);
+    s.u.r.onSceneReplaced();
+    const size_t gc0 = box.geometricConstraints.size();
+    s.setMode(20); s.tap(-50.007446387270711, 41.935302616922513); s.tap(10.176204032593601, -18.245517352517769); fuzzCloseDialogs(s);
+    check(box.geometricConstraints.size() == gc0 + 1, "Tohum 27: Nokta Şekil Üzerinde kabul edildi");
+    check(s.worstResidual() < 1e-7, "Tohum 27: platoda kalmadı (artık " + std::to_string(s.worstResidual()) + ")");
+    s.sceneOk("Tohum 27 Nokta Şekil Üzerinde");
+}
+
+// Fuzz tohum 11 (2026-11-29): reddedilen Mesafe Y'nin ara çözümü (settleAfterDimensionChange → recalculateAll) bir çizgi–yay
+// eklemine rootSide yazıyordu; DimensionEditGuard geometriyi ve kısıtları geri yüklüyor, eklem tarafı kaydını bırakıyordu →
+// geçmişe yazılmamış değişiklik, geri al → yinele "$.coincident[14]: anahtar sayısı 3 ≠ 2". Fuzz her adımdan sonra
+// kaydet/yükle + geri al/yinele denetler; dizi o sırayla oynatılır (denetimsiz oynatmada hata görünmüyor).
+struct FuzzBudgetPin {   // dizideki ölçü adımları adımlı yaklaşmanın süre bütçesine takılmasın (ASan + paralel yükte takılıyordu)
+    int saved = DimensionalConstraints::continuationBudgetMs;
+    FuzzBudgetPin() { DimensionalConstraints::continuationBudgetMs = 600000; }
+    ~FuzzBudgetPin() { DimensionalConstraints::continuationBudgetMs = saved; }
+};
+static void seed11Step(UiSession& s) { std::string w; s.roundTrips(&w, 1e-3); s.undoRedoStable(&w); s.u.r.resetView(); }
+static void test_fuzz_found_rejected_distance_restores_joint_side() {
+    printf("test_fuzz_found_rejected_distance_restores_joint_side\n");
+    FuzzBudgetPin pin;
+    ShapeBox box; UiSession s(box, /*snap=*/true);
+    s.drawRect(-8.6628224432445364, 78.182892059974364, 30.498922271281806, 37.532117560891677); seed11Step(s);
+    s.setMode(27); s.tap(16.840829340531087, 37.532115936279297); s.tap(11.952412737640671, 74.719909236664307); s.answerScale(0.79838058763549247, false); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(21); s.tap(26.759585760000075, 64.692035540301134); s.tap(15.204707837321445, 77.484703108368848); s.answer(6.5937922509334719) || s.cancelDialog(); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(13); s.tap(23.35883642846953, 76.660015914835299); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.85032935492870498); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(25); s.tap(8.9858785109417525, 77.09812844593759); s.tap(-0.50414914107504494, 92.438481741844583); s.answer(3) || s.cancelDialog(); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(24); s.tap(26.369844032311189, 57.726275757920753); s.tap(8.4184400838369105e-13, 56.180818437659241); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(23); s.tap(-7.4036610205949192, 77.450826644747039); s.answer(10.154978271466867) || s.cancelDialog(); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(17); s.tap(6.4439581259521317, 105.28830529167917); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(12); s.tap(7.3897959768242103, 75.710577380413611); s.tap(-64.954248989383132, 0); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.77178659138927319); fuzzCloseDialogs(s); seed11Step(s);
+    s.setMode(SELECT); s.drag(-13.654263640478327, 17.596735598371279, 8.9118290264179834, 9.8137718004773618); seed11Step(s);
+    s.setMode(18); s.tap(-3.8766513878183582, 86.831913951408936); fuzzCloseDialogs(s); seed11Step(s);
+    std::vector<int> sides0;
+    for (const auto& g : box.coincidentGroups) sides0.push_back(g.rootSide);
+    const size_t undoDepth = box.history.undoStack.size();
+    s.setMode(14); s.tap(-5.6111752456251249, 27.751713868558713); s.tap(0, -58.439801532653497); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.83676370215431595);
+    const std::string w = s.warning();
+    fuzzCloseDialogs(s);
+    check(!w.empty(), "Tohum 11: Mesafe Y reddedildi (" + w + ")");
+    check(box.history.undoStack.size() == undoDepth, "Tohum 11: reddedilen ölçü geçmişe yazılmadı");
+    std::vector<int> sides1;
+    for (const auto& g : box.coincidentGroups) sides1.push_back(g.rootSide);
+    check(sides0 == sides1, "Tohum 11: reddedilen ölçü eklem tarafı hafızasını (rootSide) değiştirmedi");
+    s.sceneOk("Tohum 11 reddedilen Mesafe Y");
+}
+
+// Fuzz tohum 5 (2026-11-29): Uzat'ın yeni ucu kTrimJoinEps (0.1) içinde İKİ AYRI noktaya düşüyordu — sınır çizgisinin ucu
+// (0.041) ve uzatılan çizginin az önce bırakılan eski ortağı (0.073). İkisine de çakışık bağlanıyor, çözülmüyordu: iki grup
+// birleşti, artık 0.073, uyarı yok. Artık yalnız en yakın tek noktaya bağlanır (eski ortaklar aday değil), uç oraya
+// oturtulur, tutarsızsa alt-graf çözülür.
+static void test_fuzz_found_extend_joins_single_nearest_point() {
+    printf("test_fuzz_found_extend_joins_single_nearest_point\n");
+    // Sahne: özgün dizinin Uzat'tan önceki hâli (data/; 2026-11-29 üst üste nokta/gövde seçim kuralı dizinin yolunu
+    // değiştirdiği için dosyadan). Uzat doğrudan asıl hedefle (47) çağrılır — test seçimi değil bağlama kuralını bekçiler.
+    std::ifstream in("data/fuzz_seed5_extend_two_points.json");
+    if (!in) { check(false, "Tohum 5: data/fuzz_seed5_extend_two_points.json okunamadı (test dizininden koşun)"); return; }
+    std::stringstream buf; buf << in.rdbuf();
+    ShapeBox box; box.load(buf.str(), false);
+    UiSession s(box, /*snap=*/false);
+    s.u.r.onSceneReplaced(); s.frame();
+    const size_t groups0 = box.coincidentGroups.size();
+    Shape* target = box.shapes.size() > 47 ? box.shapes[47] : nullptr;
+    if (!target) { check(false, "Tohum 5: sahne kurulamadı"); return; }
+    check(box.extendAt(target, -75.169892213690801, 22.769395316878416), "Tohum 5: Uzat uygulandı");
+    s.u.r.onSceneReplaced(); s.frame();
+    int memberOf = 0;
+    for (const auto& g : box.coincidentGroups)
+        for (const auto& m : g.members) if (m.first == target && m.second == START_POINT) ++memberOf;
+    check(memberOf == 1, "Tohum 5: uzatılan uç tek bir çakışık grupta");
+    // Eski davranış iki grubu (11'in ucu + 24'ün ucu) birleştiriyordu: grup sayısı bir azalıyordu.
+    check(box.coincidentGroups.size() == groups0, "Tohum 5: ayrık iki nokta birleştirilmedi (grup sayısı " +
+          std::to_string(box.coincidentGroups.size()) + ", önce " + std::to_string(groups0) + ")");
+    s.sceneOk("Tohum 5 Uzat");
+}
+
+// Uzat'ın tutarlılık kapısı (2026-11-29): yeni uç, sabitlenmiş bir noktaya kTrimJoinEps içinde düşer ama oraya
+// varamaz (uzatılan çizgi Yatay + başı sabit, ortak nokta 0.05 yukarıda sabit). Sonuç tutarsız → REDDEDİLİR, sahne ve
+// geçmiş işlem öncesine döner, uyarı verilir.
+static void test_extend_rejects_unreachable_join() {
+    printf("test_extend_rejects_unreachable_join\n");
+    ShapeBox box; UiSession s(box, /*snap=*/false);
+    Line* a = s.drawLine(0, 0, 10, 0);
+    Line* b = s.drawLine(20, -10, 20, 10);
+    Line* c = s.drawLine(30, 0.05, 20, 0.05);
+    if (!a || !b || !c) { check(false, "Uzat kapısı: sahne kurulamadı"); return; }
+    check(box.addHorizontal(a) && box.addFixedPoint(a, START_POINT, 0, 0), "Uzat kapısı: A yatay, başı sabit");
+    check(box.addHorizontal(c) && box.addFixedPoint(c, END_POINT, 20, 0.05) && box.addFixedPoint(c, START_POINT, 30, 0.05),
+          "Uzat kapısı: C sabit");
+    box.pushState();
+    const std::string before = box.save();
+    const size_t undoDepth = box.history.undoStack.size();
+    s.setMode(EXTEND); s.tap(9, 0);
+    const std::string w = s.warning();
+    fuzzCloseDialogs(s);
+    check(w.find("Uzatma uygulanamadı") != std::string::npos, "Uzat kapısı: kapı uyarısı (" + w + ")");
+    check(box.save() == before, "Uzat kapısı: sahne bire bir işlem öncesinde");
+    check(box.history.undoStack.size() == undoDepth, "Uzat kapısı: geçmişe yazılmadı");
+    s.sceneOk("Uzat kapısı");
+}
+
+// Fuzz tohum 31 adım 34 (2026-11-29): Kırp'ın kesim ucu, kesenin ucundan 0.0525 uzakta (kTrimJoinEps 0.1 içinde) — o uca
+// (4 üyeli grup) çakışık bağlanıyor, çözülmüyordu: artık 0.052, uyarı yok. Artık uç ortağın tam konumuna oturtulur, sahne
+// tutarsızsa parçanın alt-grafı çözülür. Sahne: özgün 34 adımlık dizinin son adımdan önceki hâli (basılan küçültülmüş dizi
+// testte tek başına oynatılınca hatayı vermiyor; nedeni bulunmadı). Ölçüldü: kırpılan hedef dışındaki 135 şekil bire bir yerinde kalıyor.
+static void test_fuzz_found_trim_near_join_is_solved() {
+    printf("test_fuzz_found_trim_near_join_is_solved\n");
+    std::ifstream in("data/fuzz_seed31_trim_near_join.json");
+    if (!in) { check(false, "Tohum 31: data/fuzz_seed31_trim_near_join.json okunamadı (test dizininden koşun)"); return; }
+    std::stringstream buf; buf << in.rdbuf();
+    ShapeBox box; box.load(buf.str(), false);
+    UiSession s(box, /*snap=*/true);
+    s.u.r.onSceneReplaced(); s.frame();
+    const size_t n0 = box.shapes.size();
+    s.setMode(17); s.tap(11.171303527257997, 0.59757551932152442); fuzzCloseDialogs(s);
+    check(box.shapes.size() == n0 + 1, "Tohum 31: Kırp uygulandı (hedef iki parçaya ayrıldı)");
+    check(s.worstResidual() < 1e-7, "Tohum 31: Kırp sonrası sert kısıtlar sağlanıyor (artık " + std::to_string(s.worstResidual()) + ")");
+    s.sceneOk("Tohum 31 Kırp");
+}
+
+// Kırp'ın tutarlılık kapısı (2026-11-29): kesim ucu, sabit bir noktaya kTrimJoinEps içinde düşer ama oraya varamaz (kalan
+// parça Yatay + öbür ucu sabit, ortak nokta 0.05 yukarıda sabit). Sonuç tutarsız → REDDEDİLİR, sahne ve geçmiş işlem
+// öncesine döner, uyarı verilir.
+static void test_trim_rejects_unreachable_join() {
+    printf("test_trim_rejects_unreachable_join\n");
+    ShapeBox box; UiSession s(box, /*snap=*/false);
+    Line* a = s.drawLine(-10, 0, 10, 0);
+    Line* b = s.drawLine(0, -10, 0, 10);
+    Line* c = s.drawLine(0.05, 0.05, 0.05, 10);
+    if (!a || !b || !c) { check(false, "Kırp kapısı: sahne kurulamadı"); return; }
+    check(box.addHorizontal(a) && box.addFixedPoint(a, END_POINT, 10, 0), "Kırp kapısı: A yatay, sağ ucu sabit");
+    check(box.addVertical(c) && box.addFixedPoint(c, START_POINT, 0.05, 0.05), "Kırp kapısı: C sabit");
+    box.pushState();
+    const std::string before = box.save();
+    const size_t undoDepth = box.history.undoStack.size();
+    s.setMode(TRIM); s.tap(-5, 0);
+    const std::string w = s.warning();
+    fuzzCloseDialogs(s);
+    check(w.find("Kırpma uygulanamadı") != std::string::npos, "Kırp kapısı: kapı uyarısı (" + w + ")");
+    check(box.save() == before, "Kırp kapısı: sahne bire bir işlem öncesinde");
+    check(box.history.undoStack.size() == undoDepth, "Kırp kapısı: geçmişe yazılmadı");
+    s.sceneOk("Kırp kapısı");
+}
+
+// K2 — ÖLÇÜDE ORTADAN SİMETRİK (kullanıcı kararı 2026-11-29). Eksik kısıtlı şekle ölçü verince hangi tarafın oynayacağı LM çapa
+// ağırlığının köşe topolojisine göre dağılımına bağlıydı. Ölçüldü (eski kod): serbest dikdörtgenin üst kenarı 40 → 28.8 —
+// sağ kenar 10.83, sol 0.37 kayıyor, üst kenar 3e-4 iniyordu; dikdörtgen kenarı ile serbest çizgi arası yatay mesafe 60 → 40 —
+// dikdörtgen 2.5, çizgi 17.5 kayıyor, aynalı çizimde 2.4897 / 17.5103. Artık iki grip'in orta noktası yerinde kalır.
+static Line* k2FindLine(ShapeBox& box, double x1, double y1, double x2, double y2) {
+    for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) {
+        const bool fwd = std::hypot(l->x1 - x1, l->y1 - y1) < 1e-3 && std::hypot(l->x2 - x2, l->y2 - y2) < 1e-3;
+        const bool rev = std::hypot(l->x1 - x2, l->y1 - y2) < 1e-3 && std::hypot(l->x2 - x1, l->y2 - y1) < 1e-3;
+        if (fwd || rev) return l;
+    }
+    return nullptr;
+}
+static void test_k2_length_edit_is_symmetric() {
+    printf("test_k2_length_edit_is_symmetric\n");
+    const double corners[4][4] = {{-20, -15, 20, 15}, {20, -15, -20, 15}, {-20, 15, 20, -15}, {20, 15, -20, -15}};
+    for (auto& c : corners) {
+        ShapeBox box; UiSession s(box, false);
+        s.drawRect(c[0], c[1], c[2], c[3]);
+        Line* top = k2FindLine(box, -20, 15, 20, 15);
+        Line* left = k2FindLine(box, -20, -15, -20, 15);
+        Line* right = k2FindLine(box, 20, -15, 20, 15);
+        if (!top || !left || !right) { check(false, "K2 uzunluk: sahne kurulamadı"); return; }
+        // Parmakla çizilen köşeler float dokunuştan ~1e-6 kayık: kaymalar başlangıca göre ölçülür.
+        const double l0 = left->x1, r0 = right->x1, y0 = top->y1, half = 0.5 * (std::fabs(r0 - l0) - 28.8);
+        check(box.addLength(top, 28.8), "K2 uzunluk: kabul");
+        box.pushState();
+        const double dl = left->x1 - l0, dr = right->x1 - r0;
+        char buf[160]; snprintf(buf, sizeof buf, "K2 uzunluk: iki yan eşit kayar (sol %.9f, sağ %.9f; beklenen ±%.9f)", dl, dr, half);
+        check(std::fabs(dl - half) < 1e-7 && std::fabs(dr + half) < 1e-7, buf);
+        check(std::fabs(top->y1 - y0) < 1e-7 && std::fabs(top->y2 - y0) < 1e-7, "K2 uzunluk: üst kenar yerinde");
+        s.sceneOk("K2 uzunluk");
+    }
+    // Orta nokta tutulamıyorsa (sol üst köşe Sabit Nokta) eski yol: sabit köşe yerinde, öbür yan oynar.
+    ShapeBox box; UiSession s(box, false);
+    s.drawRect(-20, -15, 20, 15);
+    Line* top = k2FindLine(box, -20, 15, 20, 15);
+    Line* right = k2FindLine(box, 20, -15, 20, 15);
+    if (!top || !right) { check(false, "K2 sabit köşe: sahne kurulamadı"); return; }
+    const ShapeType tl = std::fabs(top->x1 + 20) < 1e-3 ? START_POINT : END_POINT;
+    check(box.addFixedPoint(top, tl, -20, 15), "K2 sabit köşe: sol üst köşe sabit");
+    check(box.addLength(top, 28.8), "K2 sabit köşe: kabul");
+    box.pushState();
+    double kx, ky; box.getGripPosition(top, tl, kx, ky);
+    check(std::hypot(kx + 20, ky - 15) < 1e-9, "K2 sabit köşe: sabit köşe yerinde");
+    check(std::fabs(right->x1 - 8.8) < 1e-7, "K2 sabit köşe: sağ yan 8.8'e geldi (" + std::to_string(right->x1) + ")");
+    s.sceneOk("K2 sabit köşe");
+}
+
+static void test_k2_distance_edit_is_symmetric() {
+    printf("test_k2_distance_edit_is_symmetric\n");
+    for (int mir = 0; mir < 2; ++mir) {
+        const double sg = mir ? -1 : 1;
+        ShapeBox box; UiSession s(box, false);
+        s.drawRect(sg * -50, 0, sg * -30, 20);
+        Line* q = s.drawLine(sg * 30, 0, sg * 30, 20);
+        Line* p = k2FindLine(box, sg * -30, 0, sg * -30, 20);
+        if (!p || !q) { check(false, "K2 mesafe: sahne kurulamadı"); return; }
+        const ShapeType pg = std::fabs(p->y1) < 1e-3 ? START_POINT : END_POINT;
+        const double p0 = p->x1, q0 = q->x1, half = 0.5 * (std::fabs(q0 - p0) - 40);
+        check(box.addDistance(p, pg, q, START_POINT, GC_DISTANCE_H, 40), "K2 mesafe: kabul");
+        box.pushState();
+        char buf[160]; snprintf(buf, sizeof buf, "K2 mesafe (ayna %d): iki taraf eşit kayar (dikdörtgen %.9f, çizgi %.9f; beklenen %.9f)",
+                                mir, std::fabs(p->x1 - p0), std::fabs(q->x1 - q0), half);
+        check(std::fabs(std::fabs(p->x1 - p0) - half) < 1e-7 && std::fabs(std::fabs(q->x1 - q0) - half) < 1e-7, buf);
+        s.sceneOk("K2 mesafe");
+    }
+}
+
+// Metamorfik tohum 16 (2026-11-29): serbest dikdörtgenin köşesi bir daire merkezine, eksen çizgisine göre Simetri — köşe
+// 72 birim sıçrar (dikdörtgen bir Mesafe ile eksen çizgisine bağlı). A'da kabul, aynada (B) "çelişiyor" reddi; çözüm vardı.
+// Artık eski deneme reddederse noktanın çakışıklık kümesi hedefe rijit ötelenip yeniden çözülür. Sahneler: adımdan önceki A ve
+// aynası B (aynalı çizilen dikdörtgenin kenar sırası farklı; nokta konumla seçilir).
+static void test_meta_found_symmetric_far_mirror_point() {
+    printf("test_meta_found_symmetric_far_mirror_point\n");
+    for (const char* tag : {"A", "B"}) {
+        std::ifstream in(std::string("data/meta_seed16_symmetric_far_mirror_") + tag + ".json");
+        if (!in) { check(false, "Tohum 16: sahne dosyası okunamadı (test dizininden koşun)"); return; }
+        std::stringstream buf; buf << in.rdbuf();
+        ShapeBox box; box.load(buf.str(), false);
+        UiSession s(box, false);
+        s.u.r.onSceneReplaced(); s.frame();
+        const double sg = tag[0] == 'A' ? 1 : -1;
+        Shape* r0 = box.shapes[0]; Line* ax = dynamic_cast<Line*>(box.shapes[1]);
+        Line* corner = nullptr; ShapeType cg = NONE;
+        for (int i = 3; i <= 6 && !corner; ++i) {
+            auto* l = dynamic_cast<Line*>(box.shapes[i]);
+            if (std::hypot(l->x1 - 29.172, l->y1 - sg * 132.628) < 0.01) { corner = l; cg = START_POINT; }
+            else if (std::hypot(l->x2 - 29.172, l->y2 - sg * 132.628) < 0.01) { corner = l; cg = END_POINT; }
+        }
+        if (!ax || !corner) { check(false, "Tohum 16: sahne beklenen biçimde değil"); return; }
+        const size_t gc0 = box.geometricConstraints.size();
+        const bool ok = box.addSymmetric(r0, CENTER_POINT_RING, corner, cg, ax, CMC_GRIP);
+        box.pushState();
+        double cx, cy, kx, ky;
+        box.getGripPosition(r0, CENTER_POINT_RING, cx, cy); box.getGripPosition(corner, cg, kx, ky);
+        const double dx = ax->x2 - ax->x1, dy = ax->y2 - ax->y1, tt = ((cx - ax->x1) * dx + (cy - ax->y1) * dy) / (dx * dx + dy * dy);
+        const double mx = 2 * (ax->x1 + tt * dx) - cx, my = 2 * (ax->y1 + tt * dy) - cy;
+        check(ok && box.geometricConstraints.size() == gc0 + 1, std::string("Tohum 16 ") + tag + ": Simetri kabul edildi");
+        check(std::hypot(kx - mx, ky - my) < 1e-7, std::string("Tohum 16 ") + tag + ": köşe daire merkezinin aynasında");
+        s.sceneOk(std::string("Tohum 16 ") + tag);
+    }
+}
+
+static size_t meta5Groups(bool b) {
+    if (!b) { ShapeBox box; UiSession s(box, false); s.u.symInput = true;
+        s.u.r.resetView(); s.drawRect(68.611580695756459, 18.343104324710737, 34.282318529829553, 1.0934342521220373);
+        s.u.r.resetView(); s.setMode(20); s.tap(34.282314300537109, 1.0934361219406128); s.tap(34.282314300537109, 1.0934361219406128); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(27); s.tap(57.812609777603726, 0); s.tap(68.611587524414062, 0); s.answerScale(0.88423056366619079, true); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.drawRect(4.6044611932934458, 81.196496878705716, 52.00830075383282, 38.814550377467164);
+        s.u.r.resetView(); s.drawRect(-75.086010785703166, 10.291729547840134, -56.491839079599913, 28.388250956559062);
+        s.u.r.resetView(); s.setMode(20); s.tap(52.008308410644531, 81.196495056152344); s.tap(43.666589695298867, 0); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(25); s.tap(52.008308410644531, -24.887855534511257); s.tap(38.20876492559114, -0.46298816993692427); s.answer(4) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(11.893072093733551, 24.42487907409668); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(9); s.tap(22.380351249131401, 24.42487907409668); s.tap(-22.994616508483887, 33.788195783179837); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(-75.086006164550781, 10.291712760925293); s.tap(38.188996379391355, -17.957048422588418); fuzzCloseDialogs(s); s.sceneOk("Metamorfik 5"); return box.coincidentGroups.size();
+    } else { ShapeBox box; UiSession s(box, false); s.u.symInput = true;
+        s.u.r.resetView(); s.drawRect(-68.611580695756459, -18.343104324710737, -34.282318529829553, -1.0934342521220373);
+        s.u.r.resetView(); s.setMode(20); s.tap(-34.282314300537109, -1.0934361219406128); s.tap(-34.282314300537109, -1.0934361219406128); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(27); s.tap(-57.812609777603726, -0); s.tap(-68.611587524414062, -0); s.answerScale(0.88423056366619079, true); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.drawRect(-4.6044611932934458, -81.196496878705716, -52.00830075383282, -38.814550377467164);
+        s.u.r.resetView(); s.drawRect(75.086010785703166, -10.291729547840134, 56.491839079599913, -28.388250956559062);
+        s.u.r.resetView(); s.setMode(20); s.tap(-52.008308410644531, -81.196495056152344); s.tap(-43.666589695298867, -0); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(25); s.tap(-52.008308410644531, 24.887855534511257); s.tap(-38.20876492559114, 0.46298816993692427); s.answer(4) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(-11.893072093733551, -24.42487907409668); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(9); s.tap(-22.380351249131401, -24.42487907409668); s.tap(22.994616508483887, -33.788195783179837); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(75.086006164550781, -10.291712760925293); s.tap(-38.188996379391355, 17.957048422588418); fuzzCloseDialogs(s); s.sceneOk("Metamorfik 5"); return box.coincidentGroups.size();
+    }
+    return 0;
+}
+// Metamorfik tohum 5 (2026-11-29): son Çakışık dokunuşu iki AYRI noktanın üst üste durduğu yere düşüyor (Dizi kopyalarının köşe grubu ile küçük dikdörtgenin köşesi aynı noktada (ayrı gruplar)).
+// Seçim float mesafenin 1e-7 yuvarlamasına kalıyordu, 180° sahnede öbür nokta seçiliyordu → farklı grup sayısı. Artık farklı
+// gruplardaki aynı-nokta adaylarında üstteki (en son çizilen) şekil kazanır (ModeDispatcher::findNearestGripSkippingBodies).
+static void test_meta_found_seed5_overlap_pick() {
+    printf("test_meta_found_seed5_overlap_pick\n");
+    const size_t a = meta5Groups(false), b = meta5Groups(true);
+    check(a == b, "Metamorfik 5: A ve 180° B aynı çakışık grup sayısı (" + std::to_string(a) + " / " + std::to_string(b) + ")");
+}
+static size_t meta45Groups(bool b) {
+    if (!b) { ShapeBox box; UiSession s(box, true); s.u.symInput = true;
+        s.u.r.resetView(); s.drawLine(17.836984865708502, -19.063835509735895, -76.902334152758911, 38.233429867573818);
+        s.u.r.resetView(); s.drawRect(-69.853248120835161, -18.552647230478584, -37.44685353929637, -3.541829790117994);
+        s.u.r.resetView(); s.setMode(SELECT); s.drag(-59.280876783384066, -18.552629470825195, -48.02906733974482, 2.9911286167962388);
+        s.u.r.resetView(); s.drawCircle(-59.744936788990231, 104.82054348277194, 14.194234973133044);
+        s.u.r.resetView(); s.drawCircle(57.308897864660707, 30.697861413184143, 22.408309077255822);
+        s.u.r.resetView(); s.setMode(25); s.tap(65.205763038734091, 9.7271084334090503); s.tap(85.505628626707193, -13.628661071935269); s.answer(4) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(SELECT); s.drag(-48.077901871623915, 2.9911155700683594, -68.077455332466641, -16.480217371865567);
+        s.u.r.resetView(); s.setMode(20); s.tap(-76.902328491210938, 38.233421325683594); s.tap(39.031260919423104, 17.734039934878808); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(SELECT); s.drag(68.914372573580735, 49.866711068220155, 70.136543851584477, 46.079855458612528);
+        s.u.r.resetView(); s.setMode(17); s.tap(-46.194587707506983, -7.4030383325778786); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(-59.744941711425781, 104.82054901123047); s.tap(-46.194587707519531, -16.480220794677734); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(19); s.tap(61.974723056486511, 11.144647747861978); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(13); s.tap(60.926785262091897, 50.517483612746119); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.78860375949475514); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(-91.888075191264136, 51.67926544024985); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(23); s.tap(60.219930649282617, 2.0377099389114903); s.answer(11.227409355059454) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(24); s.tap(66.807860507294293, 18.153067286117881); s.tap(36.389959646706515, 32.145741511272185); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(13); s.tap(43.714732881846395, 39.432138355928807); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.8489275911590024); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(77.331107485819075, 7.3576669054228514); s.tap(0, 33.44739523740305); fuzzCloseDialogs(s); s.sceneOk("Metamorfik 45"); return box.coincidentGroups.size();
+    } else { ShapeBox box; UiSession s(box, true); s.u.symInput = true;
+        s.u.r.resetView(); s.drawLine(-17.836984865708502, 19.063835509735895, 76.902334152758911, -38.233429867573818);
+        s.u.r.resetView(); s.drawRect(69.853248120835161, 18.552647230478584, 37.44685353929637, 3.541829790117994);
+        s.u.r.resetView(); s.setMode(SELECT); s.drag(59.280876783384066, 18.552629470825195, 48.02906733974482, -2.9911286167962388);
+        s.u.r.resetView(); s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_RING); s.frame(); s.drag(59.744936788990231, -104.82054348277194, 45.550701815857188, -104.82054348277194);
+        s.u.r.resetView(); s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_RING); s.frame(); s.drag(-57.308897864660707, -30.697861413184143, -79.71720694191653, -30.697861413184143);
+        s.u.r.resetView(); s.setMode(25); s.tap(-65.205763038734091, -9.7271084334090503); s.tap(-85.505628626707193, 13.628661071935269); s.answer(4) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(SELECT); s.drag(48.077901871623915, -2.9911155700683594, 68.077455332466641, 16.480217371865567);
+        s.u.r.resetView(); s.setMode(20); s.tap(76.902328491210938, -38.233421325683594); s.tap(-39.031260919423104, -17.734039934878808); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(SELECT); s.drag(-68.914372573580735, -49.866711068220155, -70.136543851584477, -46.079855458612528);
+        s.u.r.resetView(); s.setMode(17); s.tap(46.194587707506983, 7.4030383325778786); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(59.744941711425781, -104.82054901123047); s.tap(46.194587707519531, 16.480220794677734); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(19); s.tap(-61.974723056486511, -11.144647747861978); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(13); s.tap(-60.926785262091897, -50.517483612746119); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.78860375949475514); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(91.888075191264136, -51.67926544024985); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(23); s.tap(-60.219930649282617, -2.0377099389114903); s.answer(11.227409355059454) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(24); s.tap(-66.807860507294293, -18.153067286117881); s.tap(-36.389959646706515, -32.145741511272185); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(13); s.tap(-43.714732881846395, -39.432138355928807); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.8489275911590024); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(-77.331107485819075, -7.3576669054228514); s.tap(-0, -33.44739523740305); fuzzCloseDialogs(s); s.sceneOk("Metamorfik 45"); return box.coincidentGroups.size();
+    }
+    return 0;
+}
+// Metamorfik tohum 45 (2026-11-29): son Çakışık dokunuşu iki AYRI noktanın üst üste durduğu yere düşüyor (öteleme kopyası dairenin merkezi ile asıl dairenin grubu aynı noktada).
+// Seçim float mesafenin 1e-7 yuvarlamasına kalıyordu, 180° sahnede öbür nokta seçiliyordu → farklı grup sayısı. Artık farklı
+// gruplardaki aynı-nokta adaylarında üstteki (en son çizilen) şekil kazanır (ModeDispatcher::findNearestGripSkippingBodies).
+static void test_meta_found_seed45_overlap_pick() {
+    printf("test_meta_found_seed45_overlap_pick\n");
+    const size_t a = meta45Groups(false), b = meta45Groups(true);
+    check(a == b, "Metamorfik 45: A ve 180° B aynı çakışık grup sayısı (" + std::to_string(a) + " / " + std::to_string(b) + ")");
+}
+
+static size_t meta34Gc(bool b) {
+    if (!b) { ShapeBox box; UiSession s(box, true); s.u.symInput = true;
+        s.u.r.resetView(); fuzzArc(s, -7.0903538193600752, -63.085321195414522, 25.538507817397463, 82.592771118906953, -91.893647201249422);
+        s.u.r.resetView(); s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_POINT); s.frame(); s.tap(40.105485082804719, -1.4522330651682864);
+        s.u.r.resetView(); s.setMode(12); s.tap(24.692362773350851, -68.712281371705515); s.tap(40.105484008789062, 0); if (s.dialogOpen()) s.answer(s.dialogDefault() * 1.1360258526478852); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.drawCircle(-22.8332305629757, 94.666794194935051, 16.965950285655659);
+        s.u.r.resetView(); s.drawLine(-69.260907298029863, 27.143054444543793, 62.145426135173778, -115.96811231152221);
+        s.u.r.resetView(); s.setMode(25); s.tap(-23.210107861599802, -18.907752932467567); s.tap(-21.09320832355073, 3.8531367322158658); s.answer(2) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(27); s.tap(2.5114781183783208, -19.751559905487682); s.tap(52.883114705081944, 1.5399289982659182e-10); s.answerScale(1.5222819291288034, false); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(79.30437057596852, -133.16853026297321); s.tap(52.883114705081944, 1.5399289982659182e-10); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(14); s.tap(52.883114705081944, 1.5399289982659182e-10); s.tap(-22.833229064941406, 94.666786193847656); if (s.dialogOpen()) s.answer(s.dialogDefault() * 1.0378853638374741); fuzzCloseDialogs(s);
+        s.u.r.resetView(); auto t0 = std::chrono::steady_clock::now(); s.setMode(21); s.tap(-33.694923660228937, 87.407598161730093); s.tap(-27.816076785610463, 73.214824201952183); s.answer(7.6827273041644233) || s.cancelDialog(); fuzzCloseDialogs(s); (void)t0; s.sceneOk("Metamorfik 34"); return box.geometricConstraints.size();
+    } else { ShapeBox box; UiSession s(box, true); s.u.symInput = true;
+        s.u.r.resetView(); fuzzArc(s, 7.0903538193600752, 63.085321195414522, 25.538507817397463, 262.59277111890697, -91.893647201249422);
+        s.u.r.resetView(); s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_POINT); s.frame(); s.tap(-40.105485082804719, 1.4522330651682864);
+        s.u.r.resetView(); s.setMode(12); s.tap(-24.692362773350851, 68.712281371705515); s.tap(-40.105484008789062, -0); if (s.dialogOpen()) s.answer(s.dialogDefault() * 1.1360258526478852); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_RING); s.frame(); s.drag(22.8332305629757, -94.666794194935051, 5.8672802773200416, -94.666794194935051);
+        s.u.r.resetView(); s.drawLine(69.260907298029863, -27.143054444543793, -62.145426135173778, 115.96811231152221);
+        s.u.r.resetView(); s.setMode(25); s.tap(23.210107861599802, 18.907752932467567); s.tap(21.09320832355073, -3.8531367322158658); s.answer(2) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(27); s.tap(-2.5114781183783208, 19.751559905487682); s.tap(-52.883114705081944, -1.5399289982659182e-10); s.answerScale(1.5222819291288034, false); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(-79.30437057596852, 133.16853026297321); s.tap(-52.883114705081944, -1.5399289982659182e-10); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(14); s.tap(-52.883114705081944, -1.5399289982659182e-10); s.tap(22.833229064941406, -94.666786193847656); if (s.dialogOpen()) s.answer(s.dialogDefault() * 1.0378853638374741); fuzzCloseDialogs(s);
+        s.u.r.resetView(); auto t0 = std::chrono::steady_clock::now(); s.setMode(21); s.tap(33.694923660228937, -87.407598161730093); s.tap(27.816076785610463, -73.214824201952183); s.answer(7.6827273041644233) || s.cancelDialog(); fuzzCloseDialogs(s); (void)t0; s.sceneOk("Metamorfik 34"); return box.geometricConstraints.size();
+    }
+    return 0;
+}
+// Metamorfik tohum 34 (2026-11-29): köşeye (üç uç çakışık) konmuş Yatay Mesafe A'da 4. çizginin, 180° B'de 6. çizginin ucuna
+// bağlanıyor (eşdeğer). Yuvarlat 4. çizginin o ucunu köşeden teğet noktasına taşıyınca A'da ölçü SİLİNİYORDU. Artık taşınan
+// ucun konum kısıtları köşede kalan ortağa devredilir (ExtendTool::releaseConstraintsForEndpointMove). NOT: bu sahneye ancak
+// üst üste nokta seçim kuralıyla (aynı gün) varılıyor; eski kodda test geçer — devrin asıl bekçisi bir sonraki test.
+static void test_meta_found_seed34_fillet_keeps_corner_distance() {
+    printf("test_meta_found_seed34_fillet_keeps_corner_distance\n");
+    const size_t a = meta34Gc(false), b = meta34Gc(true);
+    check(a == b, "Metamorfik 34: A ve 180° B aynı kısıt sayısı (" + std::to_string(a) + " / " + std::to_string(b) + ")");
+}
+
+// Uzat / Yuvarlat / Pah taşınan ucun köşe ortakları varsa konum kısıtını ortağa devreder (2026-11-29).
+static void test_endpoint_move_hands_corner_dimension_to_partner() {
+    printf("test_endpoint_move_hands_corner_dimension_to_partner\n");
+    ShapeBox box; UiSession s(box, false);
+    Line* l1 = s.drawLine(0, 0, 20, 0);
+    Line* l2 = s.drawLine(20, 0, 20, 20);
+    Line* wall = s.drawLine(30, -10, 30, 10);
+    Ring* c = s.drawCircle(0, 40, 5);
+    if (!l1 || !l2 || !wall || !c) { check(false, "Köşe ölçüsü devri: sahne kurulamadı"); return; }
+    check(box.addCoincident(l1, END_POINT, l2, START_POINT), "Köşe ölçüsü devri: köşe çakışık");
+    double kx, ky; box.getGripPosition(l1, END_POINT, kx, ky);
+    check(box.addDistance(l1, END_POINT, c, CENTER_POINT_RING, GC_DISTANCE_H, std::fabs(kx - c->x)), "Köşe ölçüsü devri: köşeye yatay mesafe");
+    box.pushState();
+    s.setMode(EXTEND); s.tap(17, 0);
+    fuzzCloseDialogs(s);
+    check(std::fabs(l1->x2 - wall->x1) < 1e-9 && std::fabs(l1->x2 - 30) < 1e-3, "Köşe ölçüsü devri: çizgi duvara uzadı");
+    bool onL2 = false, onL1 = false;
+    for (const auto& g : box.geometricConstraints) if (g.type == GC_DISTANCE_H) {
+        if ((g.shape == l2 && g.gripA == START_POINT) || (g.shapeB == l2 && g.gripB == START_POINT)) onL2 = true;
+        if (g.shape == l1 || g.shapeB == l1) onL1 = true;
+    }
+    check(onL2 && !onL1, "Köşe ölçüsü devri: yatay mesafe köşede kalan çizginin ucuna geçti");
+    double qx, qy; box.getGripPosition(l2, START_POINT, qx, qy);
+    check(std::hypot(qx - kx, qy - ky) < 1e-9, "Köşe ölçüsü devri: köşe yerinde");
+    s.sceneOk("Köşe ölçüsü devri");
+}
+
+// ÜST ÜSTE AYRI NOKTA / GÖVDE SEÇİMİ (2026-11-29, metamorfik tohum 5 / 45): aynı yerde duran iki AYRI uç ya da iki ayrı
+// çizgi arasında seçim 1e-9 mertebesindeki mesafe farkına kalıyordu (aynalı çizimde öbürü). Artık üstteki (en son çizilen)
+// şekil kazanır. Burada alttaki DAHA YAKIN kurulur (uç 1e-4, gövde 1e-9): eski kural alttakini seçerdi.
+static void test_overlapping_pick_prefers_topmost() {
+    printf("test_overlapping_pick_prefers_topmost\n");
+    {   // iki ayrı uç (çakışık değil): Sabit Nokta aracının grip seçimi
+        ShapeBox box; UiSession s(box, false);
+        Line* low = box.create_line(0, 0, 20, 0, 2.0f, 1, 1, 1);
+        Line* top = box.create_line(20, -1e-4, 20, -30, 2.0f, 1, 1, 1);   // 1e-4 uzak: float ayırt eder, "aynı nokta" eşiği içinde
+        box.pushState(); s.u.r.onSceneReplaced(); s.frame();
+        s.setMode(FIXED_POINT); s.tap(20, 0.5); s.answerFixedDefault(); fuzzCloseDialogs(s);
+        bool onTop = false, onLow = false;
+        for (const auto& g : box.geometricConstraints) if (g.type == GC_FIXED_POINT) { onTop |= g.shape == top; onLow |= g.shape == low; }
+        check(onTop && !onLow, "Üst üste uçlar: Sabit Nokta üstteki (son çizilen) çizginin ucuna kondu");
+    }
+    {   // iki ayrı çizgi üst üste: en yakın gövde sorgusu
+        ShapeBox box;
+        Line* low = box.create_line(0, 0, 20, 0, 2.0f, 1, 1, 1);
+        Line* top = box.create_line(0, -1e-9, 20, -1e-9, 2.0f, 1, 1, 1);
+        const SelectionResult r = ShapeRepository::findShapeNearestBody(&box, 10, 0.5, 5);
+        check(r.bShape && r.bShape->parent == top && r.bShape->parent != low, "Üst üste gövdeler: üstteki (son çizilen) çizgi seçildi");
+    }
+}
+
+// YAY ARACI PARMAĞIN YÖNÜNÜ İZLER (2026-11-29, kullanıcı kararı). Eskiden yay hep başlangıçtan bitişe CCW kuruluyordu:
+// saat yönünde 80° çizim 280° yay oluyordu. Artık süpürülen işaretli açı belirler; büyük yay (280°) iki yönde de çizilebilir.
+static void test_arc_tool_follows_finger_direction() {
+    printf("test_arc_tool_follows_finger_direction\n");
+    struct Case { double a0, sweep; } cases[] = {{120, -80}, {120, 80}, {120, 280}, {120, -280}, {-30, -170}, {200, 10}};
+    for (const auto& c : cases) {
+        ShapeBox box; UiSession s(box, false);
+        fuzzArc(s, 10, 10, 20, c.a0, c.sweep);
+        Arc* a = lastArcOf(box);
+        char tag[64]; snprintf(tag, sizeof tag, "Yay yönü (%g°, %+g°)", c.a0, c.sweep);
+        if (!a) { check(false, std::string(tag) + ": yay oluşmadı"); continue; }
+        const IntersectionData d = a->getIntersectionData();
+        const double sw = std::fabs(d.arc.sweepAngle) * 180 / M_PI;
+        const double midTrue = (c.a0 + c.sweep / 2) * M_PI / 180;
+        const double mid = d.arc.startAngle + d.arc.sweepAngle / 2;
+        const double dm = std::hypot(std::cos(mid) - std::cos(midTrue), std::sin(mid) - std::sin(midTrue));
+        check(std::fabs(sw - std::fabs(c.sweep)) < 1e-3 && dm < 1e-4,
+              std::string(tag) + ": süpürme " + std::to_string(sw) + "°, parmağın geçtiği taraf (orta nokta farkı " + std::to_string(dm) + ")");
+        check(std::fabs(d.arc.radius - 20) < 1e-4, std::string(tag) + ": yarıçap başlangıç dokunuşundan (" + std::to_string(d.arc.radius) + ")");
+        s.sceneOk(tag);
+    }
+    // Snap açıkken başlangıç bir noktaya yakalanır: saat yönünde çizilen yayda da o uç Çakışık alır (bağlama konuma göre).
+    {
+        ShapeBox box; UiSession s(box, /*snap=*/true);
+        Line* l = s.drawLine(30, 10, 50, 10);
+        if (!l) { check(false, "Yay yönü + Snap: çizgi yok"); return; }
+        fuzzArc(s, 10, 10, 20, 0, -60);   // başlangıç (30, 10) = çizginin ucu; saat yönünde
+        Arc* a = lastArcOf(box);
+        if (!a) { check(false, "Yay yönü + Snap: yay oluşmadı"); return; }
+        int linked = 0;
+        for (const auto& g : box.coincidentGroups) {
+            bool hasLine = false, hasArc = false;
+            for (const auto& m : g.members) { hasLine |= m.first == l; hasArc |= m.first == a; }
+            linked += hasLine && hasArc;
+        }
+        check(linked == 1, "Yay yönü + Snap: saat yönündeki yayın yakalanan ucu çizginin ucuna Çakışık");
+        s.sceneOk("Yay yönü + Snap");
+    }
+}
+
+
+
+static ShapeBox* meta37Scene(bool b, ShapeBox& box) {
+    UiSession s(box, true); s.u.symInput = true;
+    FuzzBudgetPin pin;
+    if (!b) {
+        s.u.r.resetView(); s.drawCircle(-28.466895428805188, -59.073984404904238, 20.713893070728439);
+        s.u.r.resetView(); s.drawRect(-78.226980382618549, 29.118225934647427, -42.556012410094525, -10.360895973410123);
+        s.u.r.resetView(); s.setMode(12); s.tap(-78.226982116699219, 11.558786821841917); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.9013998546553279); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(24); s.tap(-78.226982116699006, 16.232862390206964); s.tap(-65.810960391836375, -8.4145757567748127); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(-61.299146865648396, -44.001043858279672); fuzzCloseDialogs(s);
+    } else {
+        s.u.r.resetView(); s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_RING); s.frame(); s.drag(-28.466895428805188, 59.073984404904238, -7.7530023580767491, 59.073984404904238);
+        s.u.r.resetView(); s.drawRect(-78.226980382618549, -29.118225934647427, -42.556012410094525, 10.360895973410123);
+        s.u.r.resetView(); s.setMode(12); s.tap(-78.226982116699219, -11.558786821841917); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.9013998546553279); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(24); s.tap(-78.226982116699006, -16.232862390206964); s.tap(-65.810960391836375, 8.4145757567748127); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(-61.299146865648396, 44.001043858279672); fuzzCloseDialogs(s);
+    }
+    s.sceneOk("Metamorfik 37 " + std::string(b ? "B" : "A"));
+    return &box;
+}
+static ShapeBox* meta21Scene(bool b, ShapeBox& box) {
+    UiSession s(box, true); s.u.symInput = true;
+    FuzzBudgetPin pin;
+    if (!b) {
+        s.u.r.resetView(); fuzzArc(s, 65.320630686489409, -12.791387637740172, 22.333328019453887, 16.104692445212272, -55.076690839875511);
+        s.u.r.resetView(); s.drawLine(-49.339383069451031, 3.4723857610639328, 70.856614905112593, 111.78450971428578);
+        s.u.r.resetView(); s.drawLine(-49.339389801025391, 0, 15.434346774458319, -81.096740154095897);
+        s.u.r.resetView(); s.drawRect(-23.829688457598976, 31.611440897045412, -48.380458133945481, -5.2776714523215134);
+        s.u.r.resetView(); s.setMode(20); s.tap(-20.77882194519043, 0); s.tap(-20.77882194519043, 0); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(4.6513010301543076, 53.990690831179691); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(15.434349060058594, -81.096733093261719); s.tap(-20.77882194519043, 28.560567855834957); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(12); s.tap(15.434349060056379, -1.559031699507833e-13); s.tap(84.741678818513606, -28.502529299321814); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.90046986289904019); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(21); s.tap(-49.343325466479882, -29.653786565425584); s.tap(-4.7789396953944561, -52.492559147892933); s.answer(3.0670486089665667) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(18); s.tap(-43.938179079655725, -6.3667424447513978); fuzzCloseDialogs(s);
+    } else {
+        s.u.r.resetView(); fuzzArc(s, -65.320630686489409, -12.791387637740172, 22.333328019453887, 163.89530755478773, 55.076690839875511);
+        s.u.r.resetView(); s.drawLine(49.339383069451031, 3.4723857610639328, -70.856614905112593, 111.78450971428578);
+        s.u.r.resetView(); s.drawLine(49.339389801025391, 0, -15.434346774458319, -81.096740154095897);
+        s.u.r.resetView(); s.drawRect(23.829688457598976, 31.611440897045412, 48.380458133945481, -5.2776714523215134);
+        s.u.r.resetView(); s.setMode(20); s.tap(20.77882194519043, 0); s.tap(20.77882194519043, 0); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(17); s.tap(-4.6513010301543076, 53.990690831179691); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(20); s.tap(-15.434349060058594, -81.096733093261719); s.tap(20.77882194519043, 28.560567855834957); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(12); s.tap(-15.434349060056379, -1.559031699507833e-13); s.tap(-84.741678818513606, -28.502529299321814); if (s.dialogOpen()) s.answer(s.dialogDefault() * 0.90046986289904019); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(21); s.tap(49.343325466479882, -29.653786565425584); s.tap(4.7789396953944561, -52.492559147892933); s.answer(3.0670486089665667) || s.cancelDialog(); fuzzCloseDialogs(s);
+        s.u.r.resetView(); s.setMode(18); s.tap(43.938179079655725, -6.3667424447513978); fuzzCloseDialogs(s);
+    }
+    s.sceneOk("Metamorfik 21 " + std::string(b ? "B" : "A"));
+    return &box;
+}
+// METAMORFİK GENİŞLETME (2026-11-29: Snap açık tohumlarda da aynalar) bulguları.
+// Tohum 37: Aynala kopyası Kırp'la kısalınca kayıtlı Simetri'ler sırayla parçaya taşınıyor; karşı-uç devri (addSymmetryLike)
+// önce eklediyse 7c'nin doğrudan eklemesi AYNI Simetri'yi ikinci kez koyuyordu (kayıt sırası kenar sırasına bağlı: A'da
+// kopya, aynada yok).
+static int countDuplicateSymmetric(const ShapeBox& box) {
+    int dup = 0;
+    const auto& v = box.geometricConstraints;
+    for (size_t i = 0; i < v.size(); ++i) for (size_t j = i + 1; j < v.size(); ++j)
+        if (v[i].type == GC_SYMMETRIC && v[j].type == GC_SYMMETRIC && v[i].axisShape == v[j].axisShape && v[i].axisRef == v[j].axisRef &&
+            ((v[i].shape == v[j].shape && v[i].gripA == v[j].gripA && v[i].shapeB == v[j].shapeB && v[i].gripB == v[j].gripB) ||
+             (v[i].shape == v[j].shapeB && v[i].gripA == v[j].gripB && v[i].shapeB == v[j].shape && v[i].gripB == v[j].gripA))) ++dup;
+    return dup;
+}
+static void test_meta_found_seed37_trim_no_duplicate_symmetric() {
+    printf("test_meta_found_seed37_trim_no_duplicate_symmetric\n");
+    ShapeBox a, b; meta37Scene(false, a); meta37Scene(true, b);
+    check(countDuplicateSymmetric(a) == 0 && countDuplicateSymmetric(b) == 0, "Metamorfik 37: Kırp sonrası yinelenen Simetri yok");
+    check(a.geometricConstraints.size() == b.geometricConstraints.size(), "Metamorfik 37: A ve aynası aynı kısıt sayısı (" +
+          std::to_string(a.geometricConstraints.size()) + " / " + std::to_string(b.geometricConstraints.size()) + ")");
+}
+
+// Tohum 21: yay üzerinde nokta denetimi (TrimTool::pointLiesOnShape) payı yalnız BİTİŞ tarafında tanıyordu. Yuvarlat'ın teğet
+// noktası yayın başlangıcına düşünce Teğet ikonu gizleniyor, Kısıt Sil dokunuşu alttaki Çakışık'ı siliyordu (aynada Teğet'i).
+static void test_meta_found_seed21_tangent_icon_at_arc_start() {
+    printf("test_meta_found_seed21_tangent_icon_at_arc_start\n");
+    ShapeBox a, b; meta21Scene(false, a); meta21Scene(true, b);
+    check(a.geometricConstraints.size() == b.geometricConstraints.size() && a.coincidentGroups.size() == b.coincidentGroups.size(),
+          "Metamorfik 21: Kısıt Sil A ve aynada aynı şeyi sildi (" + std::to_string(a.geometricConstraints.size()) + "/" +
+          std::to_string(b.geometricConstraints.size()) + " kısıt, " + std::to_string(a.coincidentGroups.size()) + "/" +
+          std::to_string(b.coincidentGroups.size()) + " grup)");
+    // Doğrudan: yayın başlangıcının yuvarlama kadar gerisindeki nokta yayın üstündedir (iki uç simetrik).
+    ShapeBox box;
+    Arc* arc = box.create_arc(0, 0, 10, 0, 0, 10, 2.0f, 1, 1, 1);   // 0° → 90°
+    const double e = 1e-9;
+    check(TrimTool::pointLiesOnShape(arc, 10 * std::cos(-e), 10 * std::sin(-e), 0.5) &&
+          TrimTool::pointLiesOnShape(arc, 10 * std::cos(M_PI / 2 + e), 10 * std::sin(M_PI / 2 + e), 0.5),
+          "Yay üstünde nokta: başlangıcın da bitişin de hemen ötesi yayın üstünde sayılır");
+}
+
+// Tohum 4: Aynala kopyası dikdörtgenin köşesi 130 birim öteki Yuvarlat yayının merkezine Çakışık — A'da kabul, aynada bütün
+// denemeler "çelişiyor". Artık denemeler düşerse noktanın çakışıklık kümesi hedefe rijit ötelenip çözülür (addCoincident).
+static void test_meta_found_seed4_far_coincident_cluster_shift() {
+    printf("test_meta_found_seed4_far_coincident_cluster_shift\n");
+    for (const char* tag : {"A", "B"}) {
+        std::ifstream in(std::string("data/meta_seed4_far_coincident_") + tag + ".json");
+        if (!in) { check(false, "Metamorfik 4: sahne dosyası okunamadı (test dizininden koşun)"); return; }
+        std::stringstream buf; buf << in.rdbuf();
+        ShapeBox box; box.load(buf.str(), false);
+        UiSession s(box, true); s.u.r.onSceneReplaced(); s.frame();
+        const double sg = tag[0] == 'A' ? 1 : -1;
+        Shape* ga = nullptr; ShapeType gt = NONE; Arc* arc = nullptr;
+        for (Shape* sh : box.shapes) {
+            if (auto* l = dynamic_cast<Line*>(sh)) {
+                if (!ga && std::hypot(l->x1 - 16.9356, l->y1 - sg * -81.758) < 0.05) { ga = l; gt = START_POINT; }
+                else if (!ga && std::hypot(l->x2 - 16.9356, l->y2 - sg * -81.758) < 0.05) { ga = l; gt = END_POINT; }
+            }
+            if (auto* x = dynamic_cast<Arc*>(sh)) if (std::hypot(x->getCenterX() - 3.5366, x->getCenterY() - sg * 50.879) < 0.05) arc = x;
+        }
+        if (!ga || !arc) { check(false, "Metamorfik 4: sahne beklenen biçimde değil"); return; }
+        check(box.addCoincident(ga, gt, arc, CENTER_POINT_ARC), std::string("Metamorfik 4 ") + tag + ": uzak Çakışık kabul edildi");
+        double gx, gy; box.getGripPosition(ga, gt, gx, gy);
+        check(std::hypot(gx - arc->getCenterX(), gy - arc->getCenterY()) < 1e-7, std::string("Metamorfik 4 ") + tag + ": köşe yay merkezinde");
+        s.sceneOk(std::string("Metamorfik 4 ") + tag);
+    }
+}
+
+
+// Metamorfik tohum 12 (2026-11-29): dikeye yakın (−98.5°) bir Döndür kopyasına Yatay — 180°'ye 81.5° ya da 0°'ye 98.5° dönüş;
+// bağlı yelpaze yapısı 100+ birim savruluyor ve A en yakın dalı, aynası uzak dalı seçiyordu. Artık bağlı çizgide büyük dönüş ≤ 15°'lik
+// adımlarla (geçici doğrultu satırı) EN YAKIN yöne yapılır (GeometricConstraints approachAxisDirection). Sahneler: adımdan önceki A ve aynası B.
+static void test_meta_found_seed12_horizontal_nearest_branch() {
+    printf("test_meta_found_seed12_horizontal_nearest_branch\n");
+    FuzzBudgetPin pin;   // adımlı yaklaşma süre bütçeli: ASan + yükte dolup eski yola düşüyordu
+    for (const char* tag : {"A", "B"}) {
+        std::ifstream in(std::string("data/meta_seed12_horizontal_far_") + tag + ".json");
+        if (!in) { check(false, "Metamorfik 12: sahne dosyası okunamadı (test dizininden koşun)"); return; }
+        std::stringstream buf; buf << in.rdbuf();
+        ShapeBox box; box.load(buf.str(), false);
+        UiSession s(box, true); s.u.symInput = true; s.u.r.onSceneReplaced(); s.frame();
+        const double sg = tag[0] == 'A' ? 1 : -1;
+        Line* l = box.shapes.size() > 2 ? dynamic_cast<Line*>(box.shapes[2]) : nullptr;
+        if (!l) { check(false, "Metamorfik 12: sahne beklenen biçimde değil"); return; }
+        // A çerçevesinde açı (B aynalı: x işareti çevrilir)
+        auto angA = [&]() { return std::atan2(l->y2 - l->y1, sg * (l->x2 - l->x1)) * 180 / M_PI; };
+        const double a0 = angA();
+        s.setMode(7); s.tap(sg * -72.53901703185727, 39.050097125307964); fuzzCloseDialogs(s);
+        const double a1 = angA();
+        const double turned = std::fabs(std::remainder(a1 - a0, 360.0));
+        char msg[160]; snprintf(msg, sizeof msg, "Metamorfik 12 %s: çizgi en yakın yataya döndü (%.2f° → %.2f°, dönüş %.2f°)", tag, a0, a1, turned);
+        check(std::fabs(std::fabs(a1) - 180) < 1e-6 && turned < 90, msg);
+        s.sceneOk(std::string("Metamorfik 12 ") + tag);
+    }
+}
+
+
+// Yayın kendi açısı ARAYÜZDEN (Açı aracı → yay gövdesine tek dokunuş → diyalog): bitiş ucu tam kısıtlı bir çizginin ucuna
+// Çakışık, başlangıç serbest → bitiş ve çizgi kıpırdamaz, başlangıç yeni açıya gider (kullanıcı kararı 2026-12-07).
+static void test_ui_arc_self_angle_keeps_bound_end() {
+    printf("test_ui_arc_self_angle_keeps_bound_end\n");
+    ShapeBox box;
+    Line* bar = box.create_line(-60, 0, -20, 0, 2.0f, 1, 1, 1);
+    box.addFixedPoint(bar, START_POINT, -60, 0);
+    box.addHorizontal(bar);
+    box.addLength(bar, 40.0);
+    // Merkez (10,0), r 30: başlangıç (10,30) = 90°, bitiş (−20,0) = 180° (çizginin ucu).
+    Arc* arc = box.create_arc(10, 0, 10, 30, -20, 0, 2.0f, 1, 1, 1);
+    box.linkCoincident(arc, END_POINT, bar, END_POINT);
+    box.consumeConstraintWarning();
+    box.pushState();
+    UiSession s(box);
+    const std::vector<double> bar0{bar->x1, bar->y1, bar->x2, bar->y2};
+    double ex0, ey0; box.getGripPosition(arc, END_POINT, ex0, ey0);
+    s.setMode(ANGLE);
+    s.tap(10 + 30 * std::cos(0.75 * M_PI), 30 * std::sin(0.75 * M_PI));   // yay gövdesinin ortası (135°)
+    check(s.dialogOpen() && approx(s.dialogDefault(), 90.0, 1e-6), "UI yay açısı: gövdeye tek dokunuş → diyalog mevcut 90° ile (" +
+          std::to_string(s.dialogDefault()) + ")");
+    s.answer(45);
+    const std::string warn = s.warning();
+    double ex, ey, sx, sy; box.getGripPosition(arc, END_POINT, ex, ey); box.getGripPosition(arc, START_POINT, sx, sy);
+    double barMove = 0; const double barNow[4] = {bar->x1, bar->y1, bar->x2, bar->y2};
+    for (int i = 0; i < 4; ++i) barMove = std::max(barMove, std::fabs(barNow[i] - bar0[i]));
+    const double wantA = M_PI - M_PI / 4;   // bitiş 180° − 45°
+    printf("  [ÖLÇÜM] süpürme %.12f°, bitiş kayması %.3g, çizgi kayması %.3g, başlangıç (%.9f, %.9f) beklenen (%.9f, %.9f)%s%s\n",
+           arc->getSweepAngle() * 180 / M_PI, std::hypot(ex - ex0, ey - ey0), barMove, sx, sy,
+           arc->getCenterX() + arc->getRadius() * std::cos(wantA), arc->getCenterY() + arc->getRadius() * std::sin(wantA),
+           warn.empty() ? "" : ", uyarı: ", warn.c_str());
+    check(warn.empty() && std::fabs(arc->getSweepAngle() * 180 / M_PI - 45.0) < 1e-9, "UI yay açısı: 45° uyarısız uygulandı");
+    check(std::hypot(ex - ex0, ey - ey0) < 1e-9 && barMove < 1e-9, "UI yay açısı: bağlı bitiş ucu ve çizgi KIPIRDAMAZ");
+    check(std::hypot(sx - (arc->getCenterX() + arc->getRadius() * std::cos(wantA)),
+                     sy - (arc->getCenterY() + arc->getRadius() * std::sin(wantA))) < 1e-9 &&
+          std::hypot(arc->getCenterX() - 10, arc->getCenterY()) < 1e-9 && std::fabs(arc->getRadius() - 30) < 1e-9,
+          "UI yay açısı: serbest başlangıç ucu yeni açıda (135°), merkez ve yarıçap yerinde");
+    s.sceneOk("UI yay açısı (bağlı bitiş)");
+}
+
+void register_ui_modes() {
+    RUN(test_fuzz_found_point_on_shape_group_premove_plateau);
+    RUN(test_delete_edge_keeps_corner_distance);
+    RUN(test_ui_draw_line_rect_circle);
+    RUN(test_ui_geometric_constraint_modes);
+    RUN(test_ui_length_and_distance_dialogs);
+    RUN(test_ui_dialog_cancel_leaves_scene_unchanged);
+    RUN(test_ui_angle_and_radius_modes);
+    RUN(test_ui_fixed_point_dialog);
+    RUN(test_ui_trim_and_extend);
+    RUN(test_ui_fillet_and_chamfer);
+    RUN(test_ui_offset);
+    RUN(test_ui_mirror_and_symmetric);
+    RUN(test_ui_array_rotate_scale);
+    RUN(test_ui_delete_constraint_by_icon);
+    RUN(test_ui_dimension_label_edit_and_drag);
+    RUN(test_ui_box_select_and_delete);
+    RUN(test_ui_rotate_scale_pivot_on_own_grip);
+    RUN(test_fuzz_found_vertical_on_rect_edge_is_rejected);
+    RUN(test_fuzz_found_runaway_coincident_is_rejected);
+    RUN(test_fuzz_found_arc_end_saved_on_circle);
+    RUN(test_fuzz_found_redundant_point_on_shape_dropped_live);
+    RUN(test_fuzz_found_parallel_free_attempt_must_satisfy);
+    RUN(test_fuzz_found_extend_releases_symmetric);
+    RUN(test_fuzz_found_fillet_releases_equal_length);
+    RUN(test_fuzz_found_horizontal_far_chain_rejected);
+    RUN(test_fuzz_found_rejected_coincident_restores_constraints);
+    RUN(test_fuzz_found_extend_releases_equal_length);
+    RUN(test_fuzz_found_rejected_distance_restores_joint_side);
+    RUN(test_fuzz_found_extend_joins_single_nearest_point);
+    RUN(test_extend_rejects_unreachable_join);
+    RUN(test_fuzz_found_trim_near_join_is_solved);
+    RUN(test_trim_rejects_unreachable_join);
+    RUN(test_k2_length_edit_is_symmetric);
+    RUN(test_k2_distance_edit_is_symmetric);
+    RUN(test_meta_found_symmetric_far_mirror_point);
+    RUN(test_meta_found_seed5_overlap_pick);
+    RUN(test_meta_found_seed45_overlap_pick);
+    RUN(test_meta_found_seed34_fillet_keeps_corner_distance);
+    RUN(test_endpoint_move_hands_corner_dimension_to_partner);
+    RUN(test_overlapping_pick_prefers_topmost);
+    RUN(test_arc_tool_follows_finger_direction);
+    RUN(test_meta_found_seed37_trim_no_duplicate_symmetric);
+    RUN(test_meta_found_seed21_tangent_icon_at_arc_start);
+    RUN(test_meta_found_seed4_far_coincident_cluster_shift);
+    RUN(test_meta_found_seed12_horizontal_nearest_branch);
+    RUN(test_ui_arc_self_angle_keeps_bound_end);
+}

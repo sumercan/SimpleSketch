@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <android.opengl.GLSurfaceView
+        android:id="@+id/glSurfaceView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+
+    <!-- Özellikler paneli: TAM OLARAK bir şekil seçiliyken otomatik belirir (salt-okunur
+         koordinat bilgisi, bkz. MainActivity::checkSelectedShapeInfo). Dokunuşları
+         ENGELLEMEMESİ için clickable/focusable=false. -->
+    <TextView
+        android:id="@+id/propertiesPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:background="#CC000000"
+        android:textColor="@color/white"
+        android:textSize="13sp"
+        android:padding="8dp"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone"/>
+
+    <com.google.android.material.bottomappbar.BottomAppBar
+        android:id="@+id/bottomAppBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        app:backgroundTint="@android:color/black">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center">
+
+            <ImageButton
+                android:id="@+id/btnMenu"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_menu"
+                app:tint="@color/white"
+                android:contentDescription="Menü"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnDraw"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_draw"
+                app:tint="@color/white"
+                android:contentDescription="Çiz"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnEdit"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_trim"
+                app:tint="@color/white"
+                android:contentDescription="Düzenleme Araçları"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnIntersection"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_intersection"
+                app:tint="@color/white"
+                android:contentDescription="Kısıtlamalar"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnDimension"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_length"
+                app:tint="@color/white"
+                android:contentDescription="Boyutsal Kısıtlamalar"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnConstraintList"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_constraint_list"
+                app:tint="@color/white"
+                android:contentDescription="Kısıtlama Listesi"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+        </LinearLayout>
+
+    </com.google.android.material.bottomappbar.BottomAppBar>
+
+    <!-- Kısıtlama paneli: Intersection butonuna tıklandığında açılır -->
+    <com.ms.simplesketch.ToolStrip
+        android:id="@+id/constraintSelector"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"/>
+    </com.ms.simplesketch.ToolStrip>
+
+    <!-- Düzenleme paneli: Edit butonuna tıklandığında açılır (Trim ve gelecekteki
+         Uzat / Yuvarlat / Öteleme / Aynala araçları buraya eklenecek) -->
+    <com.ms.simplesketch.ToolStrip
+        android:id="@+id/editSelector"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"/>
+    </com.ms.simplesketch.ToolStrip>
+
+    <!-- Boyutsal Kısıtlama paneli: Dimension butonuna tıklandığında açılır -->
+    <com.ms.simplesketch.ToolStrip
+        android:id="@+id/dimensionSelector"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"/>
+    </com.ms.simplesketch.ToolStrip>
+
+    <!-- Çizim paneli: Draw butonuna tıklandığında açılır -->
+    <com.ms.simplesketch.ToolStrip
+        android:id="@+id/shapeSelector"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageButton
+                android:id="@+id/btnPoint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_point"
+                app:tint="@color/white"
+                android:contentDescription="Nokta"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnLine"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_line"
+                app:tint="@color/white"
+                android:contentDescription="Çizgi"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnArc"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_arc"
+                app:tint="@color/white"
+                android:contentDescription="Yay"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnRing"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_ring"
+                app:tint="@color/white"
+                android:contentDescription="Halka"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnRect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_rect"
+                app:tint="@color/white"
+                android:contentDescription="Dikdörtgen"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <ImageButton
+                android:id="@+id/btnPolyline"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_polyline"
+                app:tint="@color/white"
+                android:contentDescription="Polyline"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <ImageButton
+                    android:id="@+id/btnPolygon"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:src="@drawable/ic_polygon"
+                    app:tint="@color/white"
+                    android:contentDescription="Çokgen"
+                    style="@style/Widget.AppCompat.Button.Borderless"/>
+
+                <TextView
+                    android:id="@+id/tvPolygonSides"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="10dp"
+                    android:text="3"
+                    android:textColor="@color/white"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:background="@android:color/black"
+                    android:paddingStart="3dp"
+                    android:paddingEnd="3dp"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:importantForAccessibility="no"/>
+
+            </FrameLayout>
+
+            <ImageButton
+                android:id="@+id/btnEllipse"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:src="@drawable/ic_ellipse"
+                app:tint="@color/white"
+                android:contentDescription="Elips"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+        </LinearLayout>
+    </com.ms.simplesketch.ToolStrip>
+
+    <!-- Kısıtlama Listesi paneli: sağdan açılan çekmece. Diğer araç panelleri 56dp
+         YATAY şeritler (ikon sırası için); bu ise bir LİSTE, dikey alana ihtiyacı var.
+         Genişlik Kotlin'de ekran genişliğine göre ayarlanır (portre ~%62), alt
+         çubuğun üstünde kalması için bottomMargin de orada verilir. -->
+    <LinearLayout
+        android:id="@+id/constraintListPanel"
+        android:layout_width="260dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:orientation="vertical"
+        android:background="#F2000000"
+        android:elevation="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="4dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:background="#FF1A1A1A">
+
+            <TextView
+                android:id="@+id/tvConstraintListTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Kısıtlamalar"
+                android:textColor="@color/white"
+                android:textSize="15sp"
+                android:textStyle="bold"/>
+
+            <ImageButton
+                android:id="@+id/btnConstraintListAll"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:src="@drawable/ic_show_constraints"
+                app:tint="@color/white"
+                android:contentDescription="Tümünü Göster/Gizle"
+                style="@style/Widget.AppCompat.Button.Borderless"/>
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvConstraintListEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Henüz kısıtlama yok"
+            android:textColor="#FF888888"
+            android:textSize="13sp"
+            android:padding="16dp"
+            android:visibility="gone"/>
+
+        <ScrollView
+            android:id="@+id/constraintListScroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <LinearLayout
+                android:id="@+id/constraintListRows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"/>
+
+        </ScrollView>
+
+    </LinearLayout>
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

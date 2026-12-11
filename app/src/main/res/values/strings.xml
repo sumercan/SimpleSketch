@@ -1,0 +1,57 @@
+<resources>
+    <string name="app_name">Simple Sketch</string>
+    <string name="app_tagline">2D CAD · Teknik Çizim</string>
+
+    <string name="new_drawing">Yeni Çizim</string>
+    <string name="open_from_storage">Dosyadan Aç</string>
+    <string name="saved_projects">KAYDEDİLEN PROJELER</string>
+
+    <string name="empty_title">Henüz kayıtlı proje yok</string>
+    <string name="empty_hint">\"Yeni Çizim\" ile başlayın; kaydettiğiniz dosyalar burada listelenir.</string>
+
+    <string name="help_title">Nasıl Kullanılır</string>
+    <string name="help_ok">Anladım</string>
+
+    <string name="project_options">Proje seçenekleri</string>
+    <string name="action_rename">Yeniden Adlandır</string>
+    <string name="action_remove_from_list">Listeden Kaldır</string>
+    <string name="action_delete">Sil</string>
+    <string name="action_cancel">İptal</string>
+    <string name="action_save">Kaydet</string>
+
+    <string name="rename_title">Yeniden Adlandır</string>
+    <string name="rename_hint">Proje adı</string>
+    <string name="rename_empty">Ad boş olamaz.</string>
+    <string name="rename_ok">Yeniden adlandırıldı</string>
+    <string name="rename_access_lost">Yeniden adlandırıldı, ancak dosyaya erişim izni kayboldu. \"Dosyadan Aç\" ile yeniden ekleyin.</string>
+    <string name="rename_failed">Yeniden adlandırılamadı (dosya sağlayıcı desteklemiyor olabilir).</string>
+
+    <string name="folder_access_title">Klasör izni gerekiyor</string>
+    <string name="folder_access_message">Android, bir dosyayı yeniden adlandırmak için dosyanın bulunduğu klasöre erişim ister. İzni bir kez verdiğinizde o klasördeki projeleri doğrudan yeniden adlandırabilirsiniz.</string>
+    <string name="folder_access_grant">Klasörü Seç</string>
+    <string name="folder_access_wrong">Seçilen klasör bu projeyi içermiyor. Lütfen projenin bulunduğu klasörü seçin.</string>
+
+    <string name="delete_title">Projeyi sil?</string>
+    <string name="delete_message">\'%1$s\' cihazdan kalıcı olarak silinecek. Bu işlem geri alınamaz.</string>
+    <string name="not_a_project_title">Proje dosyası değil</string>
+    <string name="not_a_project_message">\'%1$s\' bir proje dosyası (.json) değil, bu yüzden cihazdan silinmeyecek. Listeden kaldırılsın mı?</string>
+    <string name="delete_ok">Silindi</string>
+    <string name="delete_failed">Dosya silinemedi.</string>
+
+    <string name="removed_from_list">Listeden kaldırıldı</string>
+    <string name="file_missing">Dosya bulunamadı</string>
+    <string name="file_missing_open">Bu dosya artık erişilebilir değil. Listeden kaldırılsın mı?</string>
+
+    <string name="draft_title">Kaydedilmemiş çizim</string>
+    <string name="draft_meta">Son değişiklik · %1$s</string>
+    <string name="draft_options">Kaydedilmemiş çizim seçenekleri</string>
+    <string name="draft_pending_title">Kaydedilmemiş çizim var</string>
+    <string name="draft_pending_message">Kaydetmediğiniz bir çiziminiz var. Yeni çizime başlarsanız o çizim silinir.</string>
+    <string name="draft_pending_clear_message">Kaydetmediğiniz bir çiziminiz var. Temizleyip yeni çizime başlarsanız o çizim silinir.</string>
+    <string name="draft_continue">Devam Et</string>
+    <string name="draft_discard_and_new">Sil ve Yeni Başla</string>
+    <string name="draft_discard_and_clear">Sil ve Temizle</string>
+    <string name="draft_delete_title">Kaydedilmemiş çizim silinsin mi?</string>
+    <string name="draft_delete_message">Bu çizim hiçbir dosyaya kaydedilmedi; silinirse geri getirilemez.</string>
+    <string name="draft_deleted">Kaydedilmemiş çizim silindi</string>
+</resources>

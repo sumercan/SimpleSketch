@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider: yalnız hata raporu zip'leri paylaşılır (BugReport.kt, cacheDir/bugreport/). -->
+<paths>
+    <cache-path name="bugreport" path="bugreport/" />
+</paths>

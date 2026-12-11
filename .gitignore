@@ -1,0 +1,14 @@
+*.iml
+.gradle
+/local.properties
+# IDE ayarları kişiye özel (yerel yollar, cihaz seçimi) — izlenmez
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Android Studio release çıktıları (AAB, sembol dosyaları)
+/app/release/

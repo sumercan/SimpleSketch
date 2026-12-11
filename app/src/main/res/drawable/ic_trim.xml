@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Kalan (kırpılmayan) parça: kalın, sürekli -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M2,16 L11,16"/>
+    <!-- Kesici sınır (kesişen şekil) -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M11,5 L11,21"/>
+    <!-- Kırpılan parça: kesik çizgi (silinecek kısım) -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M13,16 L15,16 M17,16 L19,16 M21,16 L22,16"/>
+</vector>

@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Mevcut (kısa) parça: kalın, sürekli -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M2,16 L10,16"/>
+    <!-- Uzatılan kısım: kesik çizgi -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M11,16 L13,16 M15,16 L17,16"/>
+    <!-- Uzatmanın durduğu sınır -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M19,8 L19,21"/>
+    <!-- Yön oku -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M16,13.5 L18.5,16 L16,18.5"/>
+</vector>

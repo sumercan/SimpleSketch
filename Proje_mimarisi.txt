@@ -1,0 +1,71 @@
+"SimpleSketch" projesinin mimarisini "Büyük Resim" olarak incelediğimizde, karşımıza üç ana katmandan oluşan profesyonel bir yapı çıkıyor.
+  İşte projenin tepeden tırnağa akış şeması:
+
+
+  1. Katmanlı Mimari Genel Bakış
+
+
+   1 [ KULLANICI ARAYÜZÜ (UI) - Kotlin ]
+   2           ↕ (JNI Köprüsü)
+   3 [ ÇİZİM MOTORU & MANTIK - C++ ]
+   4           ↕ (OpenGL ES)
+   5 [ GRAFİK İŞLEMCİ (GPU) ]
+
+  ---
+
+  2. Dosyaların Görev Dağılımı ve Amacı
+
+
+  A. Arayüz ve Köprü (Kotlin/Java)
+   * MainActivity.kt: Uygulamanın beynidir. Android OS ile iletişim kurar (Dokunma, Dosya Sistemi). Kullanıcının bastığı butonları (Çiz, Sil,
+     Kaydet) C++ tarafına iletir.
+   * NativeLib.kt: C++ fonksiyonlarını Kotlin'e "tanıtan" rehberdir. external anahtar kelimesiyle C++ tarafındaki fonksiyonları çağırır.
+   * MyGLRenderer.kt: Android'in GLSurfaceView yapısını C++'a bağlar. Her karede (saniyede 60 kez) C++'taki render() fonksiyonunu tetikler.
+
+
+  B. Merkezi Yönetim (C++ Core)
+   * native-lib.cpp: JNI giriş noktasıdır. Kotlin'den gelen çağrıları karşılar ve uygun C++ sınıflarına (Renderer veya ShapeBox) yönlendirir.
+   * GLES_Renderer.cpp: Sahnenin kameramanı ve ışıkçısıdır. Zoom seviyesini, kamera pozisyonunu (Pan) hesaplar ve tüm şekillerin ekrana
+     çizilmesini koordine eder.
+   * ShapeBox.cpp: Şekillerin "garajıdır". Tüm çizgileri, noktaları ve halkaları bir liste halinde tutar. Geri Al/İleri Al (Undo/Redo) ve JSON
+     olarak Kaydetme/Yükleme işlerini bu dosya yapar.
+
+
+  C. Alt Modüller ve İşleyiciler (C++ Helpers)
+   * DrawingManager.cpp: Kullanıcı ekranda parmağını sürüklerken "geçici" (önizleme) şekillerini çizer. Parmak kalktığında bu şekli kalıcı
+     hale getirip ShapeBox'a teslim eder.
+   * InputHandler.cpp: Dokunma koordinatlarını analiz eder. Zoom mu yapılıyor, ekran mı kaydırılıyor yoksa bir şekil mi tutulup sürükleniyor?
+     Buna karar verir.
+
+
+  D. Şekil Primitives (C++ Shapes)
+   * Shape.h (Base Class): Tüm şekillerin uyması gereken kuralları (Çiz, JSON'a dönüştür, Dokunma Testi yap) belirleyen temel sınıftır.
+   * Point, Line, Arc, Ring: Kendi geometrilerini ve GPU (Vertex) verilerini yöneten asıl şekil sınıflarıdır.
+
+  ---
+
+  3. Kritik Bir İşlemin Akış Şeması (Örn: Çizgi Çizmek)
+
+
+   1. Dokunma: Kullanıcı ekrana dokunur -> MainActivity dokunuşu yakalar.
+   2. Yönlendirme: NativeLib -> native-lib.cpp -> GLES_Renderer -> DrawingManager.
+   3. Önizleme (Preview): Parmak hareket ettikçe DrawingManager bir Basic_Line (sarı renkli) oluşturur. GLES_Renderer her karede bu önizlemeyi
+      çizer.
+   4. Kalıcı Kayıt: Parmak kalktığında DrawingManager bu veriyi ShapeBox'ın create_line() fonksiyonuna gönderir.
+   5. Durum Kaydı: ShapeBox yeni şekli listeye ekler ve hemen ardından pushState() çağırarak sahnenin o anki JSON fotoğrafını undoStack'e
+      atar.
+   6. Görselleştirme: GLES_Renderer artık bu çizgiyi kalıcı listesinden okuyup ekranda (yeşil renkli) sabit tutar.
+
+  ---
+
+  4. Neden Bu Kadar Çok Dosya Var?
+
+
+  Bu yapıya "Separation of Concerns" (Sorumlulukların Ayrılması) denir.
+   * Eğer Arc çiziminde bir hata olursa, GLES_Renderer'a bakmana gerek kalmaz, sadece Arc.cpp'ye odaklanırsın.
+   * Eğer Kaydetme sistemini JSON'dan XML'e çevirmek istersen, sadece ShapeBox.cpp'yi değiştirmen yeterli olur; geri kalan her şey çalışmaya
+     devam eder.
+
+
+  Şu anki Durum: Proje, matematiksel temelleri (Şekiller), kullanıcı etkileşimi (Touch/Pan/Zoom) ve veri yönetimini (Save/Load/Undo) tamamen
+  ayırmış, profesyonel bir CAD yazılımı iskeletine sahip.

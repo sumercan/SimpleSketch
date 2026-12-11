@@ -1,0 +1,109 @@
+# Simple Sketch
+
+*[Türkçe](README.tr.md)*
+
+Simple Sketch is a parametric 2D CAD / technical drawing app for Android. You
+draw with your finger and then pin the geometry down with constraints:
+coincident points, lengths, angles, tangency, symmetry and more. A
+constraint solver keeps the drawing consistent while you drag it. The result
+can be exported as DXF for CNC work.
+
+The goal is **CNC-grade precision**: all geometry is stored and solved in
+`double`, entered dimensions are kept exactly as typed, and the target
+accuracy is 0.001 mm. Nothing is rounded on the way to the DXF file.
+
+> **Note:** the user interface is currently in Turkish only.
+
+## Features
+
+- **Drawing tools:** line, polyline, rectangle, polygon, arc, circle, ellipse, point.
+- **Editing:** trim, extend, fillet, chamfer, offset, mirror, array, rotate, scale, box selection.
+- **Geometric constraints:** coincident, point on shape, horizontal, vertical,
+  parallel, tangent, equal length, equal radius, concentric, symmetric, fixed point.
+- **Dimensional constraints:** length, radius, horizontal / vertical / direct distance, angle.
+- **Live solving:** a global Levenberg–Marquardt solver with sparse Jacobians.
+  Dragging a constrained sketch moves it like a real mechanism (linkages,
+  cranks, sliders), and the sketch reports when it is fully constrained.
+- **Snap, ortho and grid**, undo / redo, multiple projects with autosave.
+- **DXF export** (R12), verified with an independent reader ([ezdxf](https://ezdxf.mozman.net/)):
+  coordinates round-trip bit-for-bit and no constraint is broken by the export.
+- **Private bug reports:** no server, no internet permission, no analytics SDK.
+  A report is a zip handed to the Android share menu; you choose whether and where to send it.
+
+## Architecture
+
+| Layer | Technology | Location |
+|---|---|---|
+| UI | Kotlin, Material components | `app/src/main/java/` |
+| Bridge | JNI | `native-lib.cpp`, `NativeLib.kt` |
+| Drawing engine and solver | C++17 | `app/src/main/cpp/` |
+| Rendering | OpenGL ES 3.0 | `app/src/main/cpp/rendering/`, `core/` |
+
+[`CODEMAP.md`](CODEMAP.md) maps every source file to its role and its main
+functions. Inside `app/src/main/cpp/`:
+
+- `constraints/`: constraint types and the solver (`solver/ConstraintResiduals.cpp` holds the equations).
+- `drawing/`: the drawing tools.
+- `editing/`: the editing tools.
+- `storage/`: JSON save/load, undo history and the DXF exporter.
+
+## Building
+
+Requirements:
+
+- Android Studio (recent), with the Android SDK (compileSdk 36) and NDK.
+- CMake 3.22.1, installed from the SDK Manager.
+- A device or emulator running Android 7.0 (API 24) or newer.
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+If `JAVA_HOME` is not set, point it at the JDK bundled with Android Studio
+(`<android-studio>/jbr`).
+
+**Release signing (optional).** Release builds are signed only if
+`local.properties`, which is not in version control, defines these keys.
+Without them the release build is unsigned.
+
+```properties
+RELEASE_STORE_FILE=/path/to/keystore.jks
+RELEASE_STORE_PASSWORD=...
+RELEASE_KEY_ALIAS=...
+RELEASE_KEY_PASSWORD=...
+```
+
+## Tests
+
+The solver and the editing tools are tested on the desktop, with no device and no
+GPU needed. The real C++ sources are compiled against no-op GL/Android stubs.
+
+```bash
+cd tests/solver_test
+./build_and_run.sh          # ~750 tests, ~9,600 checks
+./build_and_run_asan.sh     # same suite under AddressSanitizer
+./test_solver --only <test_name>
+```
+
+The tests need Linux and `g++` with C++17. Besides unit tests, the suite holds about
+a hundred classic mechanisms drawn and dragged through their full range:
+Watt, Chebyshev, Peaucellier, Hart and Kempe linkages, Walschaerts valve gear
+and others. Each one is checked against an independent analytic solution.
+
+More tools are in `tools/`:
+
+- `tools/fuzz.sh`: random UI-session generator.
+- `tools/metamorphic.sh`: compares each session with its mirrored and rotated copies.
+- `tools/coverage.sh`: coverage report.
+- `tools/dxf_verify.py`: DXF check with an external reader.
+
+Most developer notes and code comments are written in Turkish.
+
+## License
+
+Simple Sketch is free software, released under the
+[GNU General Public License v3.0](LICENSE).
+
+It bundles [GLM](https://github.com/g-truc/glm) and
+[nlohmann/json](https://github.com/nlohmann/json), both under the MIT license.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
