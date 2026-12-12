@@ -1,5 +1,7 @@
 # Simple Sketch
 
+[![CI](https://github.com/sumercan/SimpleSketch/actions/workflows/ci.yml/badge.svg)](https://github.com/sumercan/SimpleSketch/actions/workflows/ci.yml)
+
 *[Türkçe](README.tr.md)*
 
 Simple Sketch is a parametric 2D CAD / technical drawing app for Android. You
@@ -89,6 +91,10 @@ RELEASE_KEY_PASSWORD=...
 ```
 
 ## Tests
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the solver tests (normal and
+AddressSanitizer builds) and the Android debug build on every push to `main`
+and on pull requests.
 
 The solver and the editing tools are tested on the desktop, with no device and no
 GPU needed. The real C++ sources are compiled against no-op GL/Android stubs.

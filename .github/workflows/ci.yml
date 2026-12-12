@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  solver-tests:
+    # Constraint solver + UI-flow regression tests on the desktop (no device, no GL).
+    name: Solver tests (${{ matrix.build }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [normal, asan]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and run
+        run: |
+          if [ "${{ matrix.build }}" = asan ]; then
+            tests/solver_test/build_and_run_asan.sh
+          else
+            tests/solver_test/build_and_run.sh
+          fi
+
+  android:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+      # The Android Gradle plugin downloads the NDK and CMake it needs on its own.
+      - name: Assemble debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simplesketch-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14

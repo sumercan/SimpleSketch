@@ -1,5 +1,7 @@
 # Simple Sketch
 
+[![CI](https://github.com/sumercan/SimpleSketch/actions/workflows/ci.yml/badge.svg)](https://github.com/sumercan/SimpleSketch/actions/workflows/ci.yml)
+
 *[English](README.md)*
 
 Simple Sketch, Android için parametrik bir 2B CAD / teknik çizim uygulamasıdır.
@@ -90,6 +92,10 @@ RELEASE_KEY_PASSWORD=...
 ```
 
 ## Testler
+
+GitHub Actions (`.github/workflows/ci.yml`), `main`'e her gönderimde ve her
+çekme isteğinde çözücü testlerini (normal ve AddressSanitizer derlemeleri) ve
+Android debug derlemesini koşturur.
 
 Çözücü ve düzenleme araçları masaüstünde test edilir; cihaz ya da GPU gerekmez.
 Gerçek C++ kaynakları, hiçbir şey yapmayan GL/Android taklitleriyle derlenir.
