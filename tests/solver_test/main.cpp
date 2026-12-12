@@ -116,6 +116,24 @@ int main(int argc, char** argv) {
         if (keep.empty()) { fprintf(stderr, "Test bulunamadı: %s\n", only.c_str()); return 2; }
         g_tests.swap(keep);
     }
+    // SS_TEST_SHARD=k/n (0 ≤ k < n): yalnız k. dilimi koştur (CI'da ASan dört paralel işe bölünür, 2026-12-12).
+    // Ağır testler önde olacak sırayla dizilip dilimlere SIRAYLA dağıtılır: ağırlar tek dilimde toplanmasın.
+    if (const char* sh = getenv("SS_TEST_SHARD"); sh && *sh) {   // boş = ayarlı değil (CI matrisinde normal iş)
+        int k = -1, n = 0;
+        if (sscanf(sh, "%d/%d", &k, &n) != 2 || n < 1 || k < 0 || k >= n) {
+            fprintf(stderr, "SS_TEST_SHARD geçersiz: '%s' (beklenen k/n, 0 <= k < n)\n", sh); return 2;
+        }
+        std::vector<RegisteredTest> sorted, rest, keep;
+        for (const auto& t : g_tests) {
+            bool heavy = false;
+            for (const char* h : kHeavyTests) heavy = heavy || std::string(h) == t.name;
+            (heavy ? sorted : rest).push_back(t);
+        }
+        sorted.insert(sorted.end(), rest.begin(), rest.end());
+        for (size_t i = 0; i < sorted.size(); ++i) if ((int)(i % n) == k) keep.push_back(sorted[i]);
+        printf("Dilim %d/%d: %zu / %zu test\n", k, n, keep.size(), sorted.size());
+        g_tests.swap(keep);
+    }
     auto runOne = [&](const RegisteredTest& t) {
         const auto t0 = std::chrono::steady_clock::now();
         if (dragStats) DragSolver::resetStats();

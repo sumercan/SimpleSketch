@@ -16,16 +16,26 @@ concurrency:
 jobs:
   solver-tests:
     # Constraint solver + UI-flow regression tests on the desktop (no device, no GL).
-    name: Solver tests (${{ matrix.build }})
+    # The AddressSanitizer build is ~8x slower, so it is split into four parallel shards
+    # (SS_TEST_SHARD=k/n, see tests/solver_test/main.cpp); every test still runs under ASan.
+    name: Solver tests (${{ matrix.build }}${{ matrix.shard != '' && format(' {0}/4', matrix.shard) || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        build: [normal, asan]
+        include:
+          - build: normal
+            shard: ''
+          - { build: asan, shard: '0' }
+          - { build: asan, shard: '1' }
+          - { build: asan, shard: '2' }
+          - { build: asan, shard: '3' }
     steps:
       - uses: actions/checkout@v5
       - name: Build and run
+        env:
+          SS_TEST_SHARD: ${{ matrix.shard != '' && format('{0}/4', matrix.shard) || '' }}
         run: |
           if [ "${{ matrix.build }}" = asan ]; then
             tests/solver_test/build_and_run_asan.sh
