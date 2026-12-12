@@ -1,13 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 ve öncesi (API ≤ 30) otomatik yedekleme kuralları; 12+ için data_extraction_rules.xml. -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Hata raporu oturum kayıtları ve kapanış özetleri yedeklenmez (2026-12-12): yalnız o anki
+         sorunu çözmek için var, 16 MB a kadar çıkabilir, dokunma geçmişi içerir. Adlar BugReport.kt ile aynı.
+         Çizim taslağı, proje listesi ve ayarlar yedeklenmeye devam eder. -->
+    <exclude domain="external" path="session.ssrec"/>
+    <exclude domain="external" path="session.part1.ssrec"/>
+    <exclude domain="external" path="session.prev.ssrec"/>
+    <exclude domain="external" path="session.prev.part1.ssrec"/>
+    <exclude domain="file" path="session.alive"/>
+    <exclude domain="file" path="session.prev.txt"/>
+    <exclude domain="file" path="last_crash.txt"/>
 </full-backup-content>

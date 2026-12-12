@@ -1,0 +1,1 @@
+Kısıtlı parametrik 2D CAD: DXF dışa aktarma, 0,001 mm hassasiyet.

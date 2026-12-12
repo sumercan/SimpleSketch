@@ -1,0 +1,33 @@
+Simple Sketch, parametrik bir 2D CAD ve teknik çizim uygulamasıdır. Parçayı parmağınızla çizin, sonra geometriyi kısıtlar ve ölçülerle sabitleyin. Kısıt çözücü, siz düzenlerken ya da sürüklerken çizimi tutarlı tutar; biten çizim CNC işleme, lazer kesim ya da başka CAD programları için DXF olarak dışa aktarılabilir.
+
+CNC İÇİN HASSASİYET
+• Geometri çift duyarlıkla saklanır ve çözülür; hedef doğruluk 0,001 mm'dir.
+• Ölçüler tam yazdığınız gibi saklanır. DXF dosyasına giderken hiçbir şey yuvarlanmaz.
+• Çizim tamamen kısıtlandığında yeşile döner; hiçbir şeyin kazara oynamayacağını bilirsiniz.
+
+ÇİZİM VE DÜZENLEME
+• Çizgi, çoklu çizgi, dikdörtgen, çokgen, yay, daire, elips ve nokta.
+• Kırpma, uzatma, pah kırma, köşe yuvarlatma, öteleme, aynalama, dizi, döndürme (kopyalarla dairesel dizi olarak da), ölçekleme ve kutu seçimi.
+• Noktalara, 45° açılara ve ızgaraya yakalama; orto modu; geri al ve yinele.
+
+KISITLAR VE ÖLÇÜLER
+• Çakışık, nesne üzerinde nokta, yatay, dikey, paralel, teğet, eşit uzunluk, eşit yarıçap, eş merkezli, simetrik ve sabit nokta.
+• Uzunluk, yarıçap, yatay, dikey ve doğrudan mesafe ve açı.
+• Kısıt listesi bütün ilişkileri gösterir; tek tek gizleyin, gösterin ya da silin.
+• Kısıtlı bir çizimi sürükleyin, gerçek bir mekanizma gibi hareket etsin: kollar, krankler ve kızaklar.
+
+DOSYALAR
+• Birden çok proje; kaydedilmemiş çiziminiz kendiliğinden saklanır.
+• Projeleri cihazınızda istediğiniz yere dosya olarak kaydedin ve açın.
+• Bağımsız bir DXF okuyucuyla denetlenmiş DXF (R12) dışa aktarma: koordinatlar birebir korunur.
+
+GİZLİLİĞE SAYGILI
+• Hesap yok, reklam yok, analiz yok, internet izni yok.
+• Çizimleriniz cihazınızda kalır.
+• Hata raporları asla kendiliğinden gönderilmez: raporun neleri içerdiğini görür, nereye paylaşacağınızı siz seçersiniz.
+
+ÜCRETSİZ VE AÇIK KAYNAK
+Simple Sketch ücretsiz ve açık kaynaktır. Kaynak kod, hata bildirimleri ve belgeler:
+https://github.com/sumercan/SimpleSketch
+
+Diller: İngilizce ve Türkçe (sistem dilini izler ya da uygulama içinden seçebilirsiniz).

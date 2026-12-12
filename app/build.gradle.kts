@@ -25,8 +25,10 @@ android {
         applicationId = "com.ms.simplesketch"
         minSdk = 24
         targetSdk = 36
+        // Play'e her yüklemede versionCode BİR artırılır (Play aynı ya da küçük kodu reddeder);
+        // versionName kullanıcıya görünen sürüm (ana.ara.yama).
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Hata raporunda (BugReport.kt) hangi koddan derlendiği: kısa git hash'i; git yoksa / depo değilse "bilinmiyor".
@@ -60,7 +62,12 @@ android {
     buildTypes {
         release {
             if (releaseStoreFile != null) signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
+            // R8: Kotlin/Java kodu küçültülür, kullanılmayan kaynaklar atılır. JNI işlevleri varsayılan
+            // kurallarla korunur (native → Kotlin geri çağrısı ya da yansıtma YOK, 2026-12-12 denetlendi).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // C++ sembolleri AAB'ye: Play Console'daki yerel çökme yığınları okunabilir olsun.
+            ndk { debugSymbolLevel = "FULL" }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -87,6 +94,11 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
+    }
+    // Uygulama içi dil seçimi var (AppLanguage.kt): Play dil dilimlerini bölerse cihaz dili dışındaki
+    // dilin metinleri indirilmez ve seçim çalışmaz. Bütün diller her cihaza gitsin (yalnız 2 dil, küçük).
+    bundle {
+        language { enableSplit = false }
     }
     buildFeatures {
         viewBinding = true

@@ -1,0 +1,1 @@
+Parametric 2D CAD with constraints and DXF export, precise to 0.001 mm.

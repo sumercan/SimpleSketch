@@ -1,19 +1,28 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (API ≥ 31) yedekleme ve cihazdan cihaza aktarım kuralları; 11 ve öncesi için backup_rules.xml. -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <!-- Hata raporu oturum kayıtları ve kapanış özetleri yedeklenmez (2026-12-12): yalnız o anki
+             sorunu çözmek için var, 16 MB a kadar çıkabilir, dokunma geçmişi içerir. Adlar BugReport.kt ile aynı.
+             Çizim taslağı, proje listesi ve ayarlar yedeklenmeye devam eder. -->
+        <exclude domain="external" path="session.ssrec"/>
+        <exclude domain="external" path="session.part1.ssrec"/>
+        <exclude domain="external" path="session.prev.ssrec"/>
+        <exclude domain="external" path="session.prev.part1.ssrec"/>
+        <exclude domain="file" path="session.alive"/>
+        <exclude domain="file" path="session.prev.txt"/>
+        <exclude domain="file" path="last_crash.txt"/>
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <!-- Hata raporu oturum kayıtları ve kapanış özetleri yedeklenmez (2026-12-12): yalnız o anki
+             sorunu çözmek için var, 16 MB a kadar çıkabilir, dokunma geçmişi içerir. Adlar BugReport.kt ile aynı.
+             Çizim taslağı, proje listesi ve ayarlar yedeklenmeye devam eder. -->
+        <exclude domain="external" path="session.ssrec"/>
+        <exclude domain="external" path="session.part1.ssrec"/>
+        <exclude domain="external" path="session.prev.ssrec"/>
+        <exclude domain="external" path="session.prev.part1.ssrec"/>
+        <exclude domain="file" path="session.alive"/>
+        <exclude domain="file" path="session.prev.txt"/>
+        <exclude domain="file" path="last_crash.txt"/>
     </device-transfer>
-    -->
 </data-extraction-rules>

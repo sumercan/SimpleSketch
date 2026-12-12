@@ -311,7 +311,7 @@ object BugReport {
         // Eski raporlar: paylaşılan uygulama dosyayı hâlâ okuyor olabilir, hemen silme; bir günden eskileri temizle.
         val now = System.currentTimeMillis()
         dir.listFiles()?.forEach { if (now - it.lastModified() > 24 * 3600 * 1000L) it.delete() }
-        val zip = File(dir, "simplesketch-hata-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now)) + ".zip")
+        val zip = File(dir, "simplesketch-bugreport-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now)) + ".zip")
         val rec = recordingFile(context)?.takeIf { it.length() > 0 }
         val prev = prevRecordingFile(context)?.takeIf { it.length() > 0 }
         val part = recordingPartFile(context)?.takeIf { it.length() > 0 }

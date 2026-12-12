@@ -1,0 +1,33 @@
+Simple Sketch is a parametric 2D CAD and technical drawing app. Sketch a part with your finger, then pin the geometry down with constraints and dimensions. A constraint solver keeps the drawing consistent while you edit or drag it, and the finished drawing can be exported as DXF for CNC machining, laser cutting or other CAD programs.
+
+PRECISION FOR CNC WORK
+• Geometry is stored and solved in double precision; target accuracy is 0.001 mm.
+• Dimensions are kept exactly as you type them. Nothing is rounded on the way to the DXF file.
+• A drawing turns green when it is fully constrained, so you know nothing can move by accident.
+
+DRAWING AND EDITING
+• Line, polyline, rectangle, polygon, arc, circle, ellipse and point.
+• Trim, extend, fillet, chamfer, offset, mirror, array, rotate (also as a polar pattern of copies), scale and box selection.
+• Snap to points, 45° angles and a grid; ortho mode; undo and redo.
+
+CONSTRAINTS AND DIMENSIONS
+• Coincident, point on object, horizontal, vertical, parallel, tangent, equal length, equal radius, concentric, symmetric and fixed point.
+• Length, radius, horizontal, vertical and direct distance, and angle.
+• A constraint list shows every relation; hide, show or delete them one by one.
+• Drag a constrained sketch and it moves like a real mechanism: linkages, cranks and sliders.
+
+FILES
+• Multiple projects with automatic saving of your unsaved drawing.
+• Save and open projects as files anywhere on your device.
+• DXF (R12) export, checked against an independent DXF reader: coordinates round-trip exactly.
+
+PRIVATE BY DESIGN
+• No account, no ads, no analytics, no internet permission.
+• Your drawings stay on your device.
+• Bug reports are never sent automatically: you see what a report contains and choose where to share it.
+
+FREE AND OPEN SOURCE
+Simple Sketch is free and open source. Source code, issue tracker and documentation:
+https://github.com/sumercan/SimpleSketch
+
+Languages: English and Turkish (follows the system language, or pick one in the app).
