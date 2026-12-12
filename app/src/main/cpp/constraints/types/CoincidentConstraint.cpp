@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include "../../utils/Lang.h"
 
 // (shape,type) grip'i ZATEN sabit bir konuma bağlı mı — ya doğrudan GC_FIXED_POINT
 // ile, ya da eksen/orijin pinli bir CoincidentGroup'un üyesi olarak. addCoincident
@@ -175,7 +176,7 @@ bool CoincidentConstraint::addCoincident(ShapeBox* box, Shape* a, ShapeType aTyp
     // bildirdi: "rx/ry noktasını bir çizgiyle çakışık yaptım, sonra çizgiyi sürükleyince
     // ucu orijine gitti" — sayısal repro ile doğrulandı).
     if (!getGripPosition(box, a, aType, ax, ay) || !getGripPosition(box, b, bType, bx, by)) {
-        box->reportConstraintConflict("Bu nokta çakışık kısıtlamasına katılamıyor.");
+        box->reportConstraintConflict(TR("Bu nokta çakışık kısıtlamasına katılamıyor.", "This point cannot take part in a coincident constraint."));
         return false;
     }
 
@@ -198,8 +199,8 @@ bool CoincidentConstraint::addCoincident(ShapeBox* box, Shape* a, ShapeType aTyp
     if (getFixedPointTarget(box, a, aType, afx, afy) && getFixedPointTarget(box, b, bType, bfx, bfy) &&
         (std::fabs(afx - bfx) > 1e-4f || std::fabs(afy - bfy) > 1e-4f)) {
         box->reportConstraintConflict(
-            "Bu iki nokta farklı sabit konumlara kısıtlanmış; aynı anda çakışık olamazlar. "
-            "Kısıtlamalardan birini kaldırın.");
+            TR("Bu iki nokta farklı sabit konumlara kısıtlanmış; aynı anda çakışık olamazlar. "
+            "Kısıtlamalardan birini kaldırın.", "These two points are constrained to different fixed positions; they cannot be coincident at the same time. Remove one of the constraints."));
         return false;
     }
 
@@ -243,8 +244,8 @@ bool CoincidentConstraint::addCoincident(ShapeBox* box, Shape* a, ShapeType aTyp
     ConstraintSolver::collectSubgraph(box, preferred, sub);
     const std::vector<double> original = ConstraintSolver::snapshotSubgraph(sub);
     const std::string msg =
-        "Bu noktalar çakışık yapılamıyor; başka kısıtlamalarla çelişiyor. "
-        "Kısıtlamalardan birini kaldırın.";
+        TR("Bu noktalar çakışık yapılamıyor; başka kısıtlamalarla çelişiyor. "
+        "Kısıtlamalardan birini kaldırın.", "These points cannot be made coincident; it conflicts with other constraints. Remove one of the constraints.");
     // K1 (2026-11-28): donuk tarafın ucu uzaktaysa öbür uç önce sürükleme kareleriyle ona götürülür — çakışıklık
     // henüz yokmuş gibi (grup/kısıt listesi bağlanmamış hâline alınır), sonra bağlı hâle dönülür. Bkz. approachByDrag.
     const std::vector<CoincidentGroup> linkedGroups = box->coincidentGroups;
@@ -337,8 +338,8 @@ bool CoincidentConstraint::addCoincident(ShapeBox* box, Shape* a, ShapeType aTyp
         box->coincidentGroups = std::move(savedGroups);
         box->geometricConstraints = std::move(savedGcs);
         box->reportConstraintConflict(
-            "Bu noktalar çakışık yapılamıyor; başka kısıtlamalarla çelişiyor. "
-            "Kısıtlamalardan birini kaldırın.");
+            TR("Bu noktalar çakışık yapılamıyor; başka kısıtlamalarla çelişiyor. "
+            "Kısıtlamalardan birini kaldırın.", "These points cannot be made coincident; it conflicts with other constraints. Remove one of the constraints."));
         return false;
     }
 
@@ -357,8 +358,8 @@ bool CoincidentConstraint::linkCoincident(ShapeBox* box, Shape* a, ShapeType aTy
         bool bHasPin = box->coincidentGroups[idxB].pin != CMC_GRIP;
         if (aHasPin && bHasPin && box->coincidentGroups[idxA].pin != box->coincidentGroups[idxB].pin) {
             box->reportConstraintConflict(
-                "Bu iki nokta farklı sabit konumlara (eksen/orijin) kısıtlanmış; aynı anda "
-                "çakışık olamazlar. Kısıtlamalardan birini kaldırın.");
+                TR("Bu iki nokta farklı sabit konumlara (eksen/orijin) kısıtlanmış; aynı anda "
+                "çakışık olamazlar. Kısıtlamalardan birini kaldırın.", "These two points are constrained to different fixed positions (axis/origin); they cannot be coincident at the same time. Remove one of the constraints."));
             return false;
         }
     }
@@ -512,10 +513,10 @@ bool CoincidentConstraint::addCoincidentToAxis(ShapeBox* box, CoincidentMasterCa
                     sameComponent = true;
             if (!sameComponent) continue;
             box->reportConstraintConflict(
-                "Orijine zaten başka bir nokta çakışık. İki AYRI noktayı orijine "
+                TR("Orijine zaten başka bir nokta çakışık. İki AYRI noktayı orijine "
                 "çivilemek onları üst üste getirir. Bu noktayı X ya da Y EKSENİNE "
                 "çakışık yapın (eksen bir doğrudur), ya da iki noktayı önce birbirine "
-                "çakışık yapın.");
+                "çakışık yapın.", "Another point is already coincident with the origin. Pinning two SEPARATE points to the origin would put them on top of each other. Make this point coincident with the X or Y AXIS (an axis is a line), or make the two points coincident with each other first."));
             return false;
         }
     }
@@ -590,8 +591,8 @@ bool CoincidentConstraint::addCoincidentToAxis(ShapeBox* box, CoincidentMasterCa
     }
 
     if (!ConstraintSolver::solveConsistentOrReject(box, slave, nullptr, false, NONE,
-            "Bu nokta oraya sabitlenemiyor; başka kısıtlamalarla çelişiyor. "
-            "Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu nokta oraya sabitlenemiyor; başka kısıtlamalarla çelişiyor. "
+            "Kısıtlamalardan birini kaldırın.", "This point cannot be fixed there; it conflicts with other constraints. Remove one of the constraints."))) {
         // solveAndCommitOrReject geometriyi ÖN-ÖTELENMİŞ duruma geri aldı; ötelemeyi de geri al.
         if (std::fabs(tdx) > 1e-6f || std::fabs(tdy) > 1e-6f)
             ShapeRepository::translateSubgraphBy(box, slave, -tdx, -tdy);
@@ -633,8 +634,8 @@ bool CoincidentConstraint::addCoincidentToAxis(ShapeBox* box, CoincidentMasterCa
         ConstraintSolver::restoreSubgraph(slaveSubgraph, beforeGeom);
         box->coincidentGroups = std::move(savedGroups);
         box->reportConstraintConflict(
-            "Bu kısıtlama şekli yok ederdi (yaylar çökerdi) ve uygulanmadı. "
-            "Kısıtlamalardan birini kaldırıp yeniden deneyin.");
+            TR("Bu kısıtlama şekli yok ederdi (yaylar çökerdi) ve uygulanmadı. "
+            "Kısıtlamalardan birini kaldırıp yeniden deneyin.", "This constraint would destroy the shape (arcs would collapse) and was not applied. Remove one of the constraints and try again."));
         return false;
     }
 

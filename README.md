@@ -12,7 +12,22 @@ The goal is **CNC-grade precision**: all geometry is stored and solved in
 `double`, entered dimensions are kept exactly as typed, and the target
 accuracy is 0.001 mm. Nothing is rounded on the way to the DXF file.
 
-> **Note:** the user interface is currently in Turkish only.
+> **Languages:** English and Turkish. The app follows the system language
+> (Turkish on a Turkish device, English otherwise); you can also pick one
+> with the globe button on the start screen.
+
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/part-rocker-arm.png" width="200" alt="Rocker arm: fully constrained part (green) with tangent arcs and dimensions">
+  <img src="docs/screenshots/constraint-list.png" width="200" alt="Constraint list panel">
+  <img src="docs/screenshots/polar-array-flange.png" width="200" alt="Flange with a 7-hole polar pattern">
+  <img src="docs/screenshots/spur-gear.png" width="200" alt="Spur gear profile">
+</p>
+
+Left to right: a fully constrained part (green = fully constrained), the
+constraint list, a flange with a 7-hole polar pattern, and a spur gear profile
+(construction lines hidden).
 
 ## Features
 
@@ -96,6 +111,10 @@ More tools are in `tools/`:
 - `tools/metamorphic.sh`: compares each session with its mirrored and rotated copies.
 - `tools/coverage.sh`: coverage report.
 - `tools/dxf_verify.py`: DXF check with an external reader.
+- `tools/strings_table.py`: the single source of UI strings (English + Turkish);
+  it generates `res/values/strings.xml` and `res/values-tr/strings.xml`.
+  Messages coming from the C++ core are written as `TR("Türkçe", "English")`
+  in place (`app/src/main/cpp/utils/Lang.h`).
 
 Most developer notes and code comments are written in Turkish.
 

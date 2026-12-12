@@ -6,6 +6,7 @@
 #include "../../primitives/Line.h"
 #include <cmath>
 #include <vector>
+#include "../../utils/Lang.h"
 
 bool PointOnShapeConstraint::addPointOnShape(ShapeBox* box, Shape* owner, ShapeType grip, Shape* target, bool solveNow) {
     if (!box || !owner || !target || owner == target) return false;
@@ -108,8 +109,8 @@ bool PointOnShapeConstraint::addPointOnShape(ShapeBox* box, Shape* owner, ShapeT
         }
     };
 
-    const std::string msg = "Bu nokta o şeklin üzerine getirilemiyor; başka kısıtlamalarla "
-                            "çelişiyor. Kısıtlamalardan birini kaldırın.";
+    const std::string msg = TR("Bu nokta o şeklin üzerine getirilemiyor; başka kısıtlamalarla "
+                            "çelişiyor. Kısıtlamalardan birini kaldırın.", "This point cannot be placed on that shape; it conflicts with other constraints. Remove one of the constraints.");
     auto restoreOwner = [&]() {
         ConstraintSystem restore;
         restore.subgraphShapes.push_back(owner);   // commitConstraintSystem BUNUN üzerinden yürür

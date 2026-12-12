@@ -83,6 +83,9 @@ class NativeLib {
     // satırlı bir metin olarak döndürür (salt-okunur). Boş string = paneli gizle.
     external fun getSelectedShapeInfo(): String
 
+    // Çekirdek metinlerinin dili: "tr" Türkçe, başka her kod İngilizce (Lang.h).
+    external fun setLanguage(code: String)
+
     // Kısıtlama çözücüsü çelişki tespit ettiyse mesajı döndürür (yoksa boş string)
     external fun getConstraintWarning(): String
 

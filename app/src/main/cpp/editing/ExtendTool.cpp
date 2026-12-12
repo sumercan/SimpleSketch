@@ -5,6 +5,7 @@
 #include "../constraints/solver/ConstraintSolver.h"
 #include <cmath>
 #include <algorithm>
+#include "../utils/Lang.h"
 
 double ExtendTool::sceneReach(const std::vector<Shape*>& shapes) {
     double minX = 0, minY = 0, maxX = 0, maxY = 0;
@@ -271,7 +272,7 @@ bool ExtendTool::extendAt(ShapeBox* box, Shape* target, double worldX, double wo
         }
     }
     if (!found) {
-        box->reportConstraintConflict("Uzatılacak bir sınır bulunamadı: bu yönde kesişen bir şekil yok.");
+        box->reportConstraintConflict(TR("Uzatılacak bir sınır bulunamadı: bu yönde kesişen bir şekil yok.", "No boundary to extend to: no shape intersects in this direction."));
         return false;
     }
 
@@ -316,7 +317,7 @@ bool ExtendTool::extendAt(ShapeBox* box, Shape* target, double worldX, double wo
     // sahneyi işlem öncesine ShapeBox::extendAt geri yükler (Yuvarlat/Pah kapısıyla aynı yol).
     if (preOk && !ConstraintSolver::isSubgraphConsistent(box, target) &&
         !ConstraintSolver::solveConsistentOrReject(box, target, nullptr, false, NONE,
-            "Uzatma uygulanamadı: yeni uç çevredeki kısıtlamalarla sağlanamıyor."))
+            TR("Uzatma uygulanamadı: yeni uç çevredeki kısıtlamalarla sağlanamıyor.", "Extend could not be applied: the new end cannot satisfy the surrounding constraints.")))
         return false;
 
     box->recalcIntersectionsOf(target);

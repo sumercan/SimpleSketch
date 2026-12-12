@@ -24,6 +24,7 @@
 #include "storage/ShapeRepository.h"
 #include "storage/HistoryManager.h"
 #include "storage/JsonSerializer.h"
+#include "utils/Lang.h"
 
 ShapeBox::ShapeBox() = default;
 
@@ -241,14 +242,14 @@ bool ShapeBox::runCornerToolGuardedFn(Shape* shapeA, Shape* shapeB, const std::s
 bool ShapeBox::filletAt(Shape* shapeA, double touchAX, double touchAY,
                         Shape* shapeB, double touchBX, double touchBY, double radius) {
     return runCornerToolGuarded(shapeA, shapeB,
-        "Yuvarlatma uygulanamadı: bu yarıçapla çevredeki kısıtlamalar sağlanamıyor.", [&] {
+        TR("Yuvarlatma uygulanamadı: bu yarıçapla çevredeki kısıtlamalar sağlanamıyor.", "Fillet could not be applied: the surrounding constraints cannot be satisfied with this radius."), [&] {
         return FilletTool::filletAt(this, shapeA, touchAX, touchAY, shapeB, touchBX, touchBY, radius); });
 }
 
 bool ShapeBox::chamferAt(Shape* shapeA, double touchAX, double touchAY,
                          Shape* shapeB, double touchBX, double touchBY, double distance) {
     return runCornerToolGuarded(shapeA, shapeB,
-        "Pah uygulanamadı: bu mesafeyle çevredeki kısıtlamalar sağlanamıyor.", [&] {
+        TR("Pah uygulanamadı: bu mesafeyle çevredeki kısıtlamalar sağlanamıyor.", "Chamfer could not be applied: the surrounding constraints cannot be satisfied with this distance."), [&] {
         return ChamferTool::chamferAt(this, shapeA, touchAX, touchAY, shapeB, touchBX, touchBY, distance); });
 }
 

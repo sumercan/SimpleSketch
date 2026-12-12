@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include "../storage/ShapeRepository.h"
+#include "../utils/Lang.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GRİP-ÖNCELİKLİ MODLARIN ORTAK SEÇİM DÖNGÜSÜ (2026-09-01)
@@ -75,7 +76,7 @@ SelectionResult ModeDispatcher::findNearestGripSkippingBodies(GLESRenderer* r, f
 static std::string overlapInfo(ShapeBox* box, const std::vector<SelectionResult>& cl, size_t k, bool hint) {
     std::string s = ConstraintList::gripLabel(box, cl[k].bShape->parent, (int)cl[k].part) + " · " +
                     std::to_string(k + 1) + "/" + std::to_string(cl.size());
-    if (hint) s += " — sıradaki için aynı noktaya tekrar dokunun";
+    if (hint) s += TR(" — sıradaki için aynı noktaya tekrar dokunun", " — tap the same point again for the next one");
     return s;
 }
 static bool cycleOverlappingPick(ShapeBox* box, const SelectionResult& tapped, float tol, Shape*& curS, ShapeType& curT) {
@@ -306,7 +307,7 @@ void ModeDispatcher::processPendingUpdates(GLESRenderer* r) {
             // bir şey yok — enforceConstraintsStrict'teki sessiz ret ile aynı kural. (43. teknik resim:
             // orijine çivili sabit uzuv gövdeden sürüklenince sahte "çelişiyor" bildirimi çıkıyordu.)
             if (!s->isFullyConstrained)
-                r->box->reportConstraintConflict("Kısıtlamalar birbiriyle çelişiyor. Kısıtlamalardan birini kaldırın.");
+                r->box->reportConstraintConflict(TR("Kısıtlamalar birbiriyle çelişiyor. Kısıtlamalardan birini kaldırın.", "The constraints conflict with each other. Remove one of the constraints."));
             r->nextUpdate.active = false;
             return;
         }
@@ -738,8 +739,8 @@ bool ModeDispatcher::handleDimensionPairMode(GLESRenderer* r, float worldX, floa
         // burada olması kullanıcıya boş yere sayı sordurmamak için.
         if ((gcType == GC_DISTANCE_H && hitAxisX) || (gcType == GC_DISTANCE_V && hitAxisY)) {
             r->box->reportConstraintConflict(
-                gcType == GC_DISTANCE_H ? "Yatay mesafe X eksenine göre tanımsız — Y eksenini seçin."
-                                        : "Dikey mesafe Y eksenine göre tanımsız — X eksenini seçin.");
+                gcType == GC_DISTANCE_H ? TR("Yatay mesafe X eksenine göre tanımsız — Y eksenini seçin.", "Horizontal distance is undefined relative to the X axis — select the Y axis.")
+                                        : TR("Dikey mesafe Y eksenine göre tanımsız — X eksenini seçin.", "Vertical distance is undefined relative to the Y axis — select the X axis."));
             r->box->clearAllSelections();
             r->dimFirstShape = nullptr;
             r->dimFirstType  = NONE;

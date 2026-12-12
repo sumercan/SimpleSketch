@@ -10,6 +10,7 @@
 #include <string>
 #include <algorithm>
 #include <set>
+#include "../../utils/Lang.h"
 
 bool AngleConstraint::isAngleLocked(const ShapeBox* box, Shape* shape) {
     if (!box || !shape) return false;
@@ -202,8 +203,11 @@ static int editPolarStepAngle(ShapeBox* box, Shape* a, Shape* b, double valueDeg
             }
         }
         if ((double)valueDeg * (double)chain.size() > 360.0 + 1e-3) {
-            box->reportConstraintConflict("Dizinin adım açısı " + angleText(valueDeg) + "° yapılamıyor: " +
-                                          std::to_string(chain.size()) + " kopya bir turu aşıyor.");
+            box->reportConstraintConflict(lang::isEnglish()
+                ? "The array step angle cannot be " + angleText(valueDeg) + "°: " +
+                  std::to_string(chain.size()) + " copies exceed one full turn."
+                : "Dizinin adım açısı " + angleText(valueDeg) + "° yapılamıyor: " +
+                  std::to_string(chain.size()) + " kopya bir turu aşıyor.");
             return -1;
         }
     }
@@ -222,8 +226,9 @@ static int editPolarStepAngle(ShapeBox* box, Shape* a, Shape* b, double valueDeg
     if (!ok) {
         gcs = saved;
         ConstraintSolver::restoreSubgraph(sub, before);
-        box->reportConstraintConflict("Dizinin adım açısı " + angleText(valueDeg) +
-                                      "° yapılamıyor; kopyalar başka kısıtlamalarla çelişiyor.");
+        box->reportConstraintConflict(lang::isEnglish()
+                ? "The array step angle cannot be " + angleText(valueDeg) + "°; the copies conflict with other constraints."
+                : "Dizinin adım açısı " + angleText(valueDeg) + "° yapılamıyor; kopyalar başka kısıtlamalarla çelişiyor.");
         return -1;
     }
     ConstraintSolver::settleAfterDimensionChange(box);
@@ -276,8 +281,8 @@ bool AngleConstraint::addAngleFromUser(ShapeBox* box, Shape* a, Shape* b, Coinci
             // (docs/drawings d3 sonu): Whitworth krank açısı 180° → 181° bile reddediliyordu. Davranış DEĞİŞMEDİ, yalnız metin.
             const bool lineAxis = la && !b && (axisRef == CMC_AXIS_X || axisRef == CMC_AXIS_Y);
             box->pendingConstraintWarning = (lineAxis && !failure.empty())
-                ? "Bu açıya tek adımda gidilemiyor: şekil hedeften çok uzak ya da açının ölçüldüğü uç (çizginin eksene yakın ucu) "
-                  "değişiyor. Önce şekli hedefe yakın sürükleyip yeniden deneyin; olmazsa başka kısıtlamalarla çelişiyor olabilir, birini kaldırın."
+                ? TR("Bu açıya tek adımda gidilemiyor: şekil hedeften çok uzak ya da açının ölçüldüğü uç (çizginin eksene yakın ucu) "
+                  "değişiyor. Önce şekli hedefe yakın sürükleyip yeniden deneyin; olmazsa başka kısıtlamalarla çelişiyor olabilir, birini kaldırın.", "This angle cannot be reached in one step: the shape is too far from the target, or the end the angle is measured from (the line end nearest the axis) changes. Drag the shape closer to the target first and try again; otherwise it may conflict with other constraints — remove one.")
                 : failure;
         }
         return false;
@@ -339,8 +344,11 @@ bool AngleConstraint::addAngleFromUser(ShapeBox* box, Shape* a, Shape* b, Coinci
         return true;
 
     if (valueDeg >= 0.0 && valueDeg < 360.0) {
-        box->reportConstraintConflict(angleText(valueDeg) + "° verilemiyor; şu an " + angleText(shown) +
-                                      "° (diğer yan " + angleText(180.0 - shown) + "°). Bir kısıtı kaldırın.");
+        box->reportConstraintConflict(lang::isEnglish()
+                ? angleText(valueDeg) + "° cannot be applied; currently " + angleText(shown) +
+                  "° (other side " + angleText(180.0 - shown) + "°). Remove a constraint."
+                : angleText(valueDeg) + "° verilemiyor; şu an " + angleText(shown) +
+                  "° (diğer yan " + angleText(180.0 - shown) + "°). Bir kısıtı kaldırın.");
     }
     return false;
 }
@@ -510,7 +518,7 @@ bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMast
         if (bHV && !aHV) fixedShape = b;
     }
     if (!ConstraintSolver::solveAndCommitOrReject(box, a, b ? fixedShape : nullptr, b != nullptr, NONE,
-            "Bu açı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu açı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This angle cannot be set; it conflicts with other constraints. Remove one of the constraints."))) {
         box->geometricConstraints = std::move(savedConstraints);
         return false;
     }
@@ -568,6 +576,6 @@ bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMast
         }
     }
     return guard.settleOrRestore(a, savedConstraints,
-        "Bu açı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.");
+        TR("Bu açı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This angle cannot be set; it conflicts with other constraints. Remove one of the constraints."));
 }
 

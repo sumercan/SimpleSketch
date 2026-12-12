@@ -1,6 +1,7 @@
 // test_selection_snap.cpp — konu dosyası (tools/split_tests.py ile main.cpp'den çıkarıldı, 2026-11-19; testler AYNEN).
 // Yeni test: işlevi buraya ekle + register_selection_snap() içine RUN(test_adi); yaz.
 #include "test_common.h"
+#include "utils/Lang.h"
 
 
 // (2) Kesişim tam segment UCUNA denk geldiğinde elenmemeli.
@@ -965,6 +966,45 @@ static void test_selected_shape_info_formats_line_coordinates() {
     check(info.find("11.50") != std::string::npos, "Bitiş X koordinatı görünmeli");
 }
 
+// ── Arayüz dili (2026-12-12): İngilizce seçiliyken çekirdek metinleri İngilizce, Türkçe harf YOK ──
+static bool hasTurkishLetter(const std::string& s) {
+    for (const char* t : {"ç", "ğ", "ı", "ö", "ş", "ü", "Ç", "Ğ", "İ", "Ö", "Ş", "Ü"})
+        if (s.find(t) != std::string::npos) return true;
+    return false;
+}
+
+static void test_english_language_core_texts() {
+    printf("test_english_language_core_texts\n");
+    struct Restore { ~Restore() { lang::current() = lang::Language::Turkish; } } restore;
+    lang::current() = lang::Language::English;
+
+    ShapeBox box;
+    auto* a = box.create_line(0, 0, 100, 0, 2.0f, 1, 1, 1);
+    auto* b = box.create_line(0, 30, 100, 30, 2.0f, 1, 1, 1);
+    check(!box.filletAt(a, 50, 0, b, 50, 30, 10.0f), "EN: paralel çizgiler reddedilmeli");
+    std::string w = box.consumeConstraintWarning();
+    check(w.find("parallel") != std::string::npos && !hasTurkishLetter(w), "EN: Yuvarlat uyarısı İngilizce (" + w + ")");
+
+    check(box.addHorizontal(a) && box.addLength(a, 100.0), "EN: Yatay + Uzunluk eklenmeli");
+    const std::string list = box.constraintListText();
+    check(list.find("Horizontal") != std::string::npos && list.find("Length") != std::string::npos &&
+          list.find("Line") != std::string::npos && !hasTurkishLetter(list), "EN: kısıt listesi İngilizce (" + list + ")");
+
+    a->body->isSelected = true;
+    const std::string info = box.getSelectedShapeInfo();
+    check(info.find("Line") == 0 && info.find("Start") != std::string::npos && !hasTurkishLetter(info),
+          "EN: Özellikler paneli İngilizce (" + info + ")");
+
+    // Çizgi ile daire Eş Uzunluk yapılamaz: uyarı İngilizce
+    auto* ring = box.create_ring(200, 0, 10, 2.0f, 32, 1, 1, 1);
+    check(!box.addEqualLength(a, ring), "EN: çizgi–daire Eş Uzunluk reddedilmeli");
+    w = box.consumeConstraintWarning();
+    check(w.find("Equal Length") == 0 && !hasTurkishLetter(w), "EN: Eş Uzunluk uyarısı İngilizce (" + w + ")");
+
+    lang::current() = lang::Language::Turkish;
+    check(box.constraintListText().find("Yatay") != std::string::npos, "TR'ye dönünce liste yine Türkçe");
+}
+
 static void test_selected_shape_info_formats_ring_coordinates() {
     printf("test_selected_shape_info_formats_ring_coordinates\n");
     ShapeBox box;
@@ -1849,6 +1889,7 @@ void register_selection_snap() {
     RUN(test_selected_shape_info_empty_when_none_or_multiple_selected);
     RUN(test_selected_shape_info_formats_line_coordinates);
     RUN(test_selected_shape_info_formats_ring_coordinates);
+    RUN(test_english_language_core_texts);
     RUN(test_panel_shows_only_position_for_line_endpoint);
     RUN(test_panel_shows_full_info_for_line_body);
     RUN(test_panel_grip_labels_per_shape_type);

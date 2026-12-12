@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <utility>
 #include <vector>
+#include "../utils/Lang.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DAİRE/YAY İÇEREN YUVARLATMA (2026-09-02, kullanıcı isteği)
@@ -324,8 +325,8 @@ bool filletGeneric(ShapeBox* box, const FilletTarget& A, const FilletTarget& B, 
     }
     if (cands.empty()) {
         box->reportConstraintConflict(
-                "Bu yarıçapla iki şekle de teğet bir yay sığmıyor. Daha küçük bir yarıçap deneyin "
-                "ya da şekillere köşeye yakın taraflarından dokunun.");
+                TR("Bu yarıçapla iki şekle de teğet bir yay sığmıyor. Daha küçük bir yarıçap deneyin "
+                "ya da şekillere köşeye yakın taraflarından dokunun.", "An arc tangent to both shapes does not fit with this radius. Try a smaller radius, or tap the shapes on the sides near the corner."));
         return false;
     }
     const Cand& best = *std::min_element(cands.begin(), cands.end(),
@@ -387,8 +388,8 @@ bool filletGeneric(ShapeBox* box, const FilletTarget& A, const FilletTarget& B, 
     Shape* shapeB = nullptr; ShapeType gripB = NONE;
     if (!trimToTangentPoint(box, A, dataB, best.t1x, best.t1y, shapeA, gripA) ||
         !trimToTangentPoint(box, B, dataA, best.t2x, best.t2y, shapeB, gripB)) {
-        box->reportConstraintConflict("Yuvarlatma uygulanamadı: şekiller teğet noktasına kadar "
-                                      "kırpılamıyor.");
+        box->reportConstraintConflict(TR("Yuvarlatma uygulanamadı: şekiller teğet noktasına kadar "
+                                      "kırpılamıyor.", "Fillet could not be applied: the shapes cannot be trimmed to the tangent points."));
         return false;
     }
 
@@ -444,8 +445,8 @@ bool FilletTool::filletAt(ShapeBox* box, Shape* shapeA, double touchAX, double t
         // EN AZ BİR daire/yay var → genel yol. Çizgi-çizgi aşağıda, DEĞİŞMEDEN kalıyor.
         FilletTarget ta, tb;
         if (!describe(shapeA, touchAX, touchAY, ta) || !describe(shapeB, touchBX, touchBY, tb)) {
-            box->reportConstraintConflict("Yuvarlatma yalnızca çizgi, yay ve daireler arasında "
-                                          "yapılabilir.");
+            box->reportConstraintConflict(TR("Yuvarlatma yalnızca çizgi, yay ve daireler arasında "
+                                          "yapılabilir.", "Fillet works only between lines, arcs and circles."));
             return false;
         }
         return filletGeneric(box, ta, tb, radius);
@@ -458,7 +459,7 @@ bool FilletTool::filletAt(ShapeBox* box, Shape* shapeA, double touchAX, double t
 
     const double denom = d1x * d2y - d1y * d2x;
     if (std::fabs(denom) < 1e-9) {
-        box->reportConstraintConflict("Bu iki çizgi paralel; aralarına yuvarlatma yayı sığmaz.");
+        box->reportConstraintConflict(TR("Bu iki çizgi paralel; aralarına yuvarlatma yayı sığmaz.", "These two lines are parallel; a fillet arc does not fit between them."));
         return false;
     }
     // Sonsuz doğruların kesişimi = köşe
@@ -477,8 +478,8 @@ bool FilletTool::filletAt(ShapeBox* box, Shape* shapeA, double touchAX, double t
     double u1x, u1y, u2x, u2y;
     if (!keptDir(d1x, d1y, L1, touchAX, touchAY, u1x, u1y) ||
         !keptDir(d2x, d2y, L2, touchBX, touchBY, u2x, u2y)) {
-        box->reportConstraintConflict("Köşeye çok yakın dokunuldu; hangi tarafın kalacağı belirlenemedi. "
-                                      "Çizgilere köşeden biraz uzaktan dokunun.");
+        box->reportConstraintConflict(TR("Köşeye çok yakın dokunuldu; hangi tarafın kalacağı belirlenemedi. "
+                                      "Çizgilere köşeden biraz uzaktan dokunun.", "You tapped too close to the corner; cannot tell which side to keep. Tap the lines a little away from the corner."));
         return false;
     }
 
@@ -486,7 +487,7 @@ bool FilletTool::filletAt(ShapeBox* box, Shape* shapeA, double touchAX, double t
     cosT = std::max(-1.0, std::min(1.0, cosT));
     const double theta = std::acos(cosT);
     if (theta < 1e-3 || theta > M_PI - 1e-3) {
-        box->reportConstraintConflict("Çizgiler aynı doğrultuda; yuvarlatılacak bir köşe yok.");
+        box->reportConstraintConflict(TR("Çizgiler aynı doğrultuda; yuvarlatılacak bir köşe yok.", "The lines are collinear; there is no corner to fillet."));
         return false;
     }
     const double half = theta * 0.5;
@@ -499,7 +500,7 @@ bool FilletTool::filletAt(ShapeBox* box, Shape* shapeA, double touchAX, double t
         return std::max(p1, p2);
     };
     if (tDist > maxReach(la, u1x, u1y) || tDist > maxReach(lb, u2x, u2y)) {
-        box->reportConstraintConflict("Yarıçap bu köşe için çok büyük; çizgiler o kadar uzun değil.");
+        box->reportConstraintConflict(TR("Yarıçap bu köşe için çok büyük; çizgiler o kadar uzun değil.", "The radius is too large for this corner; the lines are not that long."));
         return false;
     }
 
@@ -522,9 +523,9 @@ bool FilletTool::filletAt(ShapeBox* box, Shape* shapeA, double touchAX, double t
     // Değmeyen köşede başka şekle bağlı uç taşınmaz (kullanıcı kararı 2026-12-02; bkz.
     // CornerArtifacts::gapCornerMovesWeldedEnd). Sahneye dokunmadan, eski parçalar silinmeden ÖNCE.
     if (CornerArtifacts::gapCornerMovesWeldedEnd(box, la, gripA, lb, gripB, vx, vy)) {
-        box->reportConstraintConflict("Yuvarlatma uygulanamadı: bu iki çizgi birbirine değmiyor ve taşınacak uç başka bir "
+        box->reportConstraintConflict(TR("Yuvarlatma uygulanamadı: bu iki çizgi birbirine değmiyor ve taşınacak uç başka bir "
                                       "şekle bağlı; komşu şekiller de sürüklenirdi. Birbirine değen iki çizgi seçin ya "
-                                      "da önce o uçtaki bağlantıyı kaldırın.");
+                                      "da önce o uçtaki bağlantıyı kaldırın.", "Fillet could not be applied: these two lines do not touch and the end to be moved is attached to another shape; neighbouring shapes would be dragged too. Select two lines that touch, or remove the connection at that end first."));
         return false;
     }
 

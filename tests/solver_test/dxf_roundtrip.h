@@ -412,6 +412,15 @@ static DxfRoundTrip dxfRoundTripCheck(ShapeBox& box) {
 
 // Sonucu tek satır basar ([DXF] — rapor tablosu bu satırlardan çıkar) ve check() satırları üretir.
 static DxfRoundTrip dxfRoundTripAssert(ShapeBox& box, const std::string& tag, double tolAbs = 1e-6) {
+    // SS_DUMP_SCENES_DIR=<dizin>: her çizimin sahnesini <dizin>/<etiket>.json olarak yazar (emülatöre yükleyip
+    // ekran görüntüsü almak için; README görselleri 2026-12-12). Etiketteki boşluk/özel karakter → '_'.
+    if (const char* dir = getenv("SS_DUMP_SCENES_DIR")) {
+        std::string name;
+        for (unsigned char c : tag) name += (std::isalnum(c) || c == '-' || c == '_') ? (char)c : '_';
+        if (FILE* fp = fopen((std::string(dir) + "/" + name + ".json").c_str(), "w")) {
+            const std::string js = box.save(); fwrite(js.data(), 1, js.size(), fp); fclose(fp);
+        }
+    }
     DxfRoundTrip R = dxfRoundTripCheck(box);
     printf("  [DXF] %s: %d şekil → %d varlık, %d kısıt ölçümü (atlanan %d) | uzunluk DXF %.2e / model %.2e mm | "
            "açı DXF %.2e / model %.2e rad (uç %.2e / %.2e mm) | çakışık açıklık DXF %.2e / model %.2e mm | "

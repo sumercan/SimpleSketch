@@ -4,6 +4,7 @@
 #include <set>
 #include <cmath>
 #include <algorithm>
+#include "../utils/Lang.h"
 
 // Offset/Mirror/Array/Rotate gibi bağımsız bir kopya oluşturur, orijinale
 // dokunmaz, kısıtlama eklemez. Üniform ölçek (factor>0) de yönelim-koruyan bir
@@ -11,7 +12,7 @@
 bool ScaleTool::scaleAt(ShapeBox* box, Shape* target, double pivotX, double pivotY, double factor) {
     if (!box || !target) return false;
     if (factor <= 1e-6) {
-        box->reportConstraintConflict("Ölçek katsayısı sıfır ya da negatif olamaz.");
+        box->reportConstraintConflict(TR("Ölçek katsayısı sıfır ya da negatif olamaz.", "The scale factor cannot be zero or negative."));
         return false;
     }
 
@@ -42,7 +43,7 @@ bool ScaleTool::scaleAt(ShapeBox* box, Shape* target, double pivotX, double pivo
         if (!box->create_ring(ncx, ncy, ring->radius * factor, ring->thickness, ring->segments,
                               ring->r, ring->g, ring->b)) return false;
     } else {
-        box->reportConstraintConflict("Ölçekleme yalnızca nokta, çizgi, yay ve halka için yapılabilir.");
+        box->reportConstraintConflict(TR("Ölçekleme yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Scale works only on points, lines, arcs and circles."));
         return false;
     }
 
@@ -59,7 +60,7 @@ bool ScaleTool::scaleAt(ShapeBox* box, Shape* target, double pivotX, double pivo
 bool ScaleTool::scaleProfileInPlace(ShapeBox* box, Shape* target, double pivotX, double pivotY, double factor) {
     if (!box || !target) return false;
     if (!(factor > 1e-6) || !std::isfinite(factor)) {
-        box->reportConstraintConflict("Ölçek katsayısı sıfır ya da negatif olamaz.");
+        box->reportConstraintConflict(TR("Ölçek katsayısı sıfır ya da negatif olamaz.", "The scale factor cannot be zero or negative."));
         return false;
     }
 
@@ -138,7 +139,7 @@ bool ScaleTool::scaleProfileInPlace(ShapeBox* box, Shape* target, double pivotX,
 
     // 5. Çöz (tutarlı adayda yalnız cila; değilse eski yol).
     if (!ConstraintSolver::solveAndCommitOrReject(box, target, nullptr, false, NONE,
-            "Profil bu pivotla ölçeklenemiyor; kısıtlamalarla çelişiyor.")) {
+            TR("Profil bu pivotla ölçeklenemiyor; kısıtlamalarla çelişiyor.", "The profile cannot be scaled about this pivot; it conflicts with constraints."))) {
         box->geometricConstraints = savedConstraints;
         ConstraintSolver::restoreSubgraph(sub, before);
         return false;

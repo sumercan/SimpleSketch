@@ -4,6 +4,7 @@
 #include "../utils/DisplayFormat.h"
 #include <sstream>
 #include <iomanip>
+#include "../utils/Lang.h"
 
 // ── Şekil adı: "Çizgi 3" gibi. Numara `box->shapes` içindeki 1-tabanlı sıradır —
 // şekillerin kullanıcıya görünen bir kimliği yok, çizim sırası en anlaşılır olanı.
@@ -12,12 +13,12 @@ static std::string shapeName(const ShapeBox* box, Shape* s) {
     int idx = -1;
     for (size_t i = 0; i < box->shapes.size(); ++i)
         if (box->shapes[i] == s) { idx = (int)i + 1; break; }
-    const char* kind = "Şekil";
-    if (dynamic_cast<Line*>(s))         kind = "Çizgi";
-    else if (dynamic_cast<Arc*>(s))     kind = "Yay";
-    else if (dynamic_cast<Ring*>(s))    kind = "Daire";
-    else if (dynamic_cast<Ellipse*>(s)) kind = "Elips";
-    else if (dynamic_cast<Point*>(s))   kind = "Nokta";
+    const char* kind = TR("Şekil", "Shape");
+    if (dynamic_cast<Line*>(s))         kind = TR("Çizgi", "Line");
+    else if (dynamic_cast<Arc*>(s))     kind = TR("Yay", "Arc");
+    else if (dynamic_cast<Ring*>(s))    kind = TR("Daire", "Circle");
+    else if (dynamic_cast<Ellipse*>(s)) kind = TR("Elips", "Ellipse");
+    else if (dynamic_cast<Point*>(s))   kind = TR("Nokta", "Point");
     std::ostringstream os;
     os << kind;
     if (idx > 0) os << " " << idx;
@@ -26,12 +27,12 @@ static std::string shapeName(const ShapeBox* box, Shape* s) {
 
 static const char* gripName(ShapeType t) {
     switch (t) {
-        case START_POINT:       return "başlangıç";
-        case END_POINT:         return "bitiş";
+        case START_POINT:       return TR("başlangıç", "start");
+        case END_POINT:         return TR("bitiş", "end");
         case CENTER_POINT_ARC:
         case CENTER_POINT_RING:
-        case CENTER_POINT_ELLIPSE: return "merkez";
-        case BODY_POINT:        return "nokta";
+        case CENTER_POINT_ELLIPSE: return TR("merkez", "center");
+        case BODY_POINT:        return TR("nokta", "point");
         default:                return "";
     }
 }
@@ -50,9 +51,9 @@ std::string ConstraintList::gripLabel(const ShapeBox* box, Shape* s, int grip) {
 
 static std::string axisName(CoincidentMasterCategory c) {
     switch (c) {
-        case CMC_ORIGIN: return "Orijin";
-        case CMC_AXIS_X: return "X ekseni";
-        case CMC_AXIS_Y: return "Y ekseni";
+        case CMC_ORIGIN: return TR("Orijin", "Origin");
+        case CMC_AXIS_X: return TR("X ekseni", "X axis");
+        case CMC_AXIS_Y: return TR("Y ekseni", "Y axis");
         default:         return "";
     }
 }
@@ -70,28 +71,28 @@ static std::string num(double v) {
 // Satırın ikon anahtarı + Türkçe adı. iconKey, Kotlin'de R.drawable.ic_<key> olur.
 static void typeInfo(const GeometricConstraint& gc, const char*& iconKey, const char*& title) {
     switch (gc.type) {
-        case GC_HORIZONTAL:     iconKey = "horizontal";      title = "Yatay";           break;
-        case GC_VERTICAL:       iconKey = "vertical";        title = "Dikey";           break;
-        case GC_PARALLEL:       iconKey = "parallel";        title = "Paralel";         break;
-        case GC_EQUAL_LENGTH:   iconKey = "equal_length";    title = "Eş Uzunluk";      break;
-        case GC_TANGENT:        iconKey = "tangent";         title = "Teğet";           break;
-        case GC_EQUAL_RADIUS:   iconKey = "equal_radius";    title = "Eş Yarıçap";      break;
-        case GC_CONCENTRIC:     iconKey = "concentric";      title = "Eş Merkezli";     break;
-        case GC_POINT_ON_SHAPE: iconKey = "point_on_shape";  title = "Nokta Şekil Üzerinde"; break;
-        case GC_FIXED_POINT:    iconKey = "fixed_point";     title = "Sabit Nokta";     break;
-        case GC_SYMMETRIC:      iconKey = "symmetric";       title = "Simetri";         break;
-        case GC_LENGTH:         iconKey = "length";          title = "Uzunluk";         break;
-        case GC_RADIUS:         iconKey = "radius";          title = gc.gripA == RX_POINT ? "Yarı Eksen Rx" : gc.gripA == RY_POINT ? "Yarı Eksen Ry" : "Yarıçap"; break;
-        case GC_ANGLE:          iconKey = "angle";           title = "Açı";             break;
-        case GC_DISTANCE_H:     iconKey = "distance_h";      title = "Yatay Mesafe";    break;
-        case GC_DISTANCE_V:     iconKey = "distance_v";      title = "Dikey Mesafe";    break;
-        case GC_DISTANCE_DIRECT:iconKey = "distance";        title = "Mesafe";          break;
+        case GC_HORIZONTAL:     iconKey = "horizontal";      title = TR("Yatay", "Horizontal");           break;
+        case GC_VERTICAL:       iconKey = "vertical";        title = TR("Dikey", "Vertical");           break;
+        case GC_PARALLEL:       iconKey = "parallel";        title = TR("Paralel", "Parallel");         break;
+        case GC_EQUAL_LENGTH:   iconKey = "equal_length";    title = TR("Eş Uzunluk", "Equal Length");      break;
+        case GC_TANGENT:        iconKey = "tangent";         title = TR("Teğet", "Tangent");           break;
+        case GC_EQUAL_RADIUS:   iconKey = "equal_radius";    title = TR("Eş Yarıçap", "Equal Radius");      break;
+        case GC_CONCENTRIC:     iconKey = "concentric";      title = TR("Eş Merkezli", "Concentric");     break;
+        case GC_POINT_ON_SHAPE: iconKey = "point_on_shape";  title = TR("Nokta Şekil Üzerinde", "Point on Object"); break;
+        case GC_FIXED_POINT:    iconKey = "fixed_point";     title = TR("Sabit Nokta", "Fixed Point");     break;
+        case GC_SYMMETRIC:      iconKey = "symmetric";       title = TR("Simetri", "Symmetric");         break;
+        case GC_LENGTH:         iconKey = "length";          title = TR("Uzunluk", "Length");         break;
+        case GC_RADIUS:         iconKey = "radius";          title = gc.gripA == RX_POINT ? TR("Yarı Eksen Rx", "Semi-axis Rx") : gc.gripA == RY_POINT ? TR("Yarı Eksen Ry", "Semi-axis Ry") : TR("Yarıçap", "Radius"); break;
+        case GC_ANGLE:          iconKey = "angle";           title = TR("Açı", "Angle");             break;
+        case GC_DISTANCE_H:     iconKey = "distance_h";      title = TR("Yatay Mesafe", "Horizontal Distance");    break;
+        case GC_DISTANCE_V:     iconKey = "distance_v";      title = TR("Dikey Mesafe", "Vertical Distance");    break;
+        case GC_DISTANCE_DIRECT:iconKey = "distance";        title = TR("Mesafe", "Distance");          break;
     }
 }
 
 static std::string labelFor(const ShapeBox* box, const GeometricConstraint& gc) {
     const char* iconKey = "coincident";
-    const char* title = "Kısıtlama";
+    const char* title = TR("Kısıtlama", "Constraint");
     typeInfo(gc, iconKey, title);
     std::ostringstream os;
     os << title;
@@ -119,13 +120,13 @@ static std::string labelFor(const ShapeBox* box, const GeometricConstraint& gc) 
     } else if (gc.type == GC_DISTANCE_H || gc.type == GC_DISTANCE_V ||
                gc.type == GC_DISTANCE_DIRECT || gc.type == GC_ANGLE) {
         std::string ax = axisName(gc.axisRef);
-        os << " ↔ " << (ax.empty() ? "Orijin" : ax);
+        os << " ↔ " << (ax.empty() ? TR("Orijin", "Origin") : ax);
     } else if (gc.type == GC_FIXED_POINT) {
         os << " → (" << num(gc.value) << ", " << num(gc.valueY) << ")";
     }
     // Simetride EKSEN üçüncü bir referans.
     if (gc.type == GC_SYMMETRIC) {
-        os << " / eksen: ";
+        os << TR(" / eksen: ", " / axis: ");
         if (gc.axisShape) os << shapeName(box, gc.axisShape);
         else {
             std::string ax = axisName(gc.axisRef);
@@ -137,7 +138,7 @@ static std::string labelFor(const ShapeBox* box, const GeometricConstraint& gc) 
 
 static std::string labelForGroup(const ShapeBox* box, const CoincidentGroup& g) {
     std::ostringstream os;
-    os << "Çakışık";
+    os << TR("Çakışık", "Coincident");
     std::string pin = axisName(g.pin);
     if (!pin.empty()) os << " (" << pin << ")";
     os << " · ";
@@ -163,7 +164,7 @@ std::string ConstraintList::describe(const ShapeBox* box) {
     for (size_t i = 0; i < box->geometricConstraints.size(); ++i) {
         const auto& gc = box->geometricConstraints[i];
         const char* iconKey = "coincident";
-        const char* title = "Kısıtlama";
+        const char* title = TR("Kısıtlama", "Constraint");
         typeInfo(gc, iconKey, title);
         os << "G|" << i << "|" << iconKey << "|" << sanitize(labelFor(box, gc))
            << "|" << (gc.hidden ? 1 : 0) << "\n";

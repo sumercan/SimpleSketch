@@ -5,6 +5,7 @@
 #include "../ShapeBox.h"
 #include <cmath>
 #include <algorithm>
+#include "../utils/Lang.h"
 
 // Fillet ile aynı köşe-bulma/kırpma-uzatma iskeleti (bkz. FilletTool.cpp), tek
 // fark: açıortay üzerinde bir yay yerine t1-t2 arasında DÜZ bir çizgi konur —
@@ -16,7 +17,7 @@ bool ChamferTool::chamferAt(ShapeBox* box, Shape* shapeA, double touchAX, double
     auto* la = dynamic_cast<Line*>(shapeA);
     auto* lb = dynamic_cast<Line*>(shapeB);
     if (!la || !lb || la == lb) {
-        box->reportConstraintConflict("Pah şu an yalnızca iki ÇİZGİ arasında yapılabilir.");
+        box->reportConstraintConflict(TR("Pah şu an yalnızca iki ÇİZGİ arasında yapılabilir.", "Chamfer currently works only between two LINES."));
         return false;
     }
     if (distance <= TrimTool::kTrimEps) return false;
@@ -28,7 +29,7 @@ bool ChamferTool::chamferAt(ShapeBox* box, Shape* shapeA, double touchAX, double
 
     const double denom = d1x * d2y - d1y * d2x;
     if (std::fabs(denom) < 1e-9) {
-        box->reportConstraintConflict("Bu iki çizgi paralel; aralarına pah uygulanamaz.");
+        box->reportConstraintConflict(TR("Bu iki çizgi paralel; aralarına pah uygulanamaz.", "These two lines are parallel; a chamfer cannot be applied between them."));
         return false;
     }
     // Sonsuz doğruların kesişimi = köşe
@@ -47,8 +48,8 @@ bool ChamferTool::chamferAt(ShapeBox* box, Shape* shapeA, double touchAX, double
     double u1x, u1y, u2x, u2y;
     if (!keptDir(d1x, d1y, L1, touchAX, touchAY, u1x, u1y) ||
         !keptDir(d2x, d2y, L2, touchBX, touchBY, u2x, u2y)) {
-        box->reportConstraintConflict("Köşeye çok yakın dokunuldu; hangi tarafın kalacağı belirlenemedi. "
-                                      "Çizgilere köşeden biraz uzaktan dokunun.");
+        box->reportConstraintConflict(TR("Köşeye çok yakın dokunuldu; hangi tarafın kalacağı belirlenemedi. "
+                                      "Çizgilere köşeden biraz uzaktan dokunun.", "You tapped too close to the corner; cannot tell which side to keep. Tap the lines a little away from the corner."));
         return false;
     }
 
@@ -56,7 +57,7 @@ bool ChamferTool::chamferAt(ShapeBox* box, Shape* shapeA, double touchAX, double
     cosT = std::max(-1.0, std::min(1.0, cosT));
     const double theta = std::acos(cosT);
     if (theta < 1e-3 || theta > M_PI - 1e-3) {
-        box->reportConstraintConflict("Çizgiler aynı doğrultuda; pah uygulanacak bir köşe yok.");
+        box->reportConstraintConflict(TR("Çizgiler aynı doğrultuda; pah uygulanacak bir köşe yok.", "The lines are collinear; there is no corner to chamfer."));
         return false;
     }
     const double tDist = distance;
@@ -67,7 +68,7 @@ bool ChamferTool::chamferAt(ShapeBox* box, Shape* shapeA, double touchAX, double
         return std::max(p1, p2);
     };
     if (tDist > maxReach(la, u1x, u1y) || tDist > maxReach(lb, u2x, u2y)) {
-        box->reportConstraintConflict("Mesafe bu köşe için çok büyük; çizgiler o kadar uzun değil.");
+        box->reportConstraintConflict(TR("Mesafe bu köşe için çok büyük; çizgiler o kadar uzun değil.", "The distance is too large for this corner; the lines are not that long."));
         return false;
     }
 
@@ -84,9 +85,9 @@ bool ChamferTool::chamferAt(ShapeBox* box, Shape* shapeA, double touchAX, double
     // Değmeyen köşede başka şekle bağlı uç taşınmaz (kullanıcı kararı 2026-12-02; bkz.
     // CornerArtifacts::gapCornerMovesWeldedEnd). Sahneye dokunmadan, eski parçalar silinmeden ÖNCE.
     if (CornerArtifacts::gapCornerMovesWeldedEnd(box, la, gripA, lb, gripB, vx, vy)) {
-        box->reportConstraintConflict("Pah uygulanamadı: bu iki çizgi birbirine değmiyor ve taşınacak uç başka bir "
+        box->reportConstraintConflict(TR("Pah uygulanamadı: bu iki çizgi birbirine değmiyor ve taşınacak uç başka bir "
                                       "şekle bağlı; komşu şekiller de sürüklenirdi. Birbirine değen iki çizgi seçin ya "
-                                      "da önce o uçtaki bağlantıyı kaldırın.");
+                                      "da önce o uçtaki bağlantıyı kaldırın.", "Chamfer could not be applied: these two lines do not touch and the end to be moved is attached to another shape; neighbouring shapes would be dragged too. Select two lines that touch, or remove the connection at that end first."));
         return false;
     }
 

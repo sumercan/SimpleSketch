@@ -232,10 +232,10 @@ object BugReport {
         if (!crashPromptPending) return
         crashPromptPending = false
         dialogBuilder(activity)
-            .setTitle("Hata Raporu")
-            .setMessage("Son oturum beklenmedik şekilde kapandı. Hata raporu göndermek ister misiniz?")
-            .setPositiveButton("Evet") { _, _ -> showReportDialog(activity, sceneJson, mark, afterCrash = true) }
-            .setNegativeButton("Hayır", null)
+            .setTitle(R.string.bug_crash_title)
+            .setMessage(R.string.bug_crash_message)
+            .setPositiveButton(R.string.action_yes) { _, _ -> showReportDialog(activity, sceneJson, mark, afterCrash = true) }
+            .setNegativeButton(R.string.action_no, null)
             .show()
     }
 
@@ -253,40 +253,38 @@ object BugReport {
         val prevInfo = File(activity.filesDir, PREV_INFO).takeIf { it.exists() }
 
         val items = mutableListOf<String>()
-        if (sceneJson != null) items += "Çiziminiz (sahnenin şu anki hali)"
-        if (rec != null) items += "Bu oturumdaki dokunma / araç kaydı (oturum başındaki çizim dahil)"
-        if (part != null) items += "Bu oturumun daha eski kaydı"
-        if (prev != null) items += "Beklenmedik kapanan önceki oturumun dokunma / araç kaydı (o oturumun çizimi dahil)"
-        if (prevPart != null) items += "Beklenmedik kapanan önceki oturumun daha eski kaydı"
-        if (prevInfo != null) items += "Android'in bildirdiği kapanma nedeni ve hata ayrıntısı (yığın izi)"
-        items += "Yazdığınız açıklama"
-        items += "Uygulama sürümü, cihaz modeli ve Android sürümü"
-        val consent = "Raporda şunlar olacak:\n" + items.joinToString("\n") { "• $it" } +
-            "\n\nKişisel bilgi (ad, konum, hesap) EKLENMEZ. Rapor kendiliğinden hiçbir yere gönderilmez: " +
-            "Gönder'e basınca paylaşım menüsü açılır, nereye göndereceğinizi (e-posta, mesaj, dosyaya kaydet…) siz seçersiniz."
+        if (sceneJson != null) items += activity.getString(R.string.bug_item_scene)
+        if (rec != null) items += activity.getString(R.string.bug_item_recording)
+        if (part != null) items += activity.getString(R.string.bug_item_recording_older)
+        if (prev != null) items += activity.getString(R.string.bug_item_prev_recording)
+        if (prevPart != null) items += activity.getString(R.string.bug_item_prev_recording_older)
+        if (prevInfo != null) items += activity.getString(R.string.bug_item_exit_reason)
+        items += activity.getString(R.string.bug_item_note)
+        items += activity.getString(R.string.bug_item_device)
+        val consent = activity.getString(R.string.bug_consent_header) + "\n" + items.joinToString("\n") { "• $it" } +
+            "\n\n" + activity.getString(R.string.bug_consent_privacy)
 
         // Yazı renkleri açıkça paletten: koyu yüzeyde etkinliğin (açık) temasından gelen soluk renk okunmuyordu.
         val textColor = ctx.getColor(R.color.sketch_text)
         val mutedColor = ctx.getColor(R.color.sketch_text_muted)
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
         box.addView(TextView(ctx).apply {
-            text = if (afterCrash) "Kapanmadan önce ne yapıyordunuz? (isteğe bağlı)"
-                   else "Sorunu kısaca anlatın: ne yaptınız, ne bekliyordunuz, ne oldu?"
+            text = activity.getString(if (afterCrash) R.string.bug_prompt_after_crash else R.string.bug_prompt)
             setTextColor(textColor); textSize = 15f
         })
         val input = SketchDialogs.styleEditText(EditText(ctx).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             minLines = 3; maxLines = 8; gravity = Gravity.TOP or Gravity.START
-            hint = "Açıklama"
+            hint = activity.getString(R.string.bug_note_hint)
         })
         box.addView(input)
         box.addView(TextView(ctx).apply { text = consent; setPadding(0, pad / 2, 0, 0); setTextColor(mutedColor); textSize = 14f })
         val scroll = ScrollView(ctx).apply { addView(box) }
 
         builder
-            .setTitle("Hata Bildir")
+            .setTitle(R.string.menu_report_bug)
             .setView(scroll)
-            .setPositiveButton("Gönder") { _, _ ->
+            .setPositiveButton(R.string.action_send) { _, _ ->
                 val note = input.text.toString().trim()
                 // Kayıtta hatanın bildirildiği yer (diyalog açıkken sahne değişmez: menüye basılan anla aynı durum).
                 try { mark?.invoke(note) } catch (_: Exception) {}
@@ -294,12 +292,12 @@ object BugReport {
                 Thread {
                     val zip = try { buildZip(activity, note, scene, afterCrash) } catch (_: Exception) { null }
                     activity.runOnUiThread {
-                        if (zip == null) Toast.makeText(activity, "Hata raporu hazırlanamadı", Toast.LENGTH_SHORT).show()
+                        if (zip == null) Toast.makeText(activity, R.string.bug_zip_failed, Toast.LENGTH_SHORT).show()
                         else share(activity, zip, note)
                     }
                 }.start()
             }
-            .setNegativeButton("İptal", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
 
@@ -371,14 +369,14 @@ object BugReport {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/zip"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "SimpleSketch hata raporu (${BuildConfig.VERSION_NAME}, ${BuildConfig.GIT_HASH})")
-                putExtra(Intent.EXTRA_TEXT, note.ifEmpty { "SimpleSketch hata raporu ektedir." })
+                putExtra(Intent.EXTRA_SUBJECT, activity.getString(R.string.bug_share_subject, BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH))
+                putExtra(Intent.EXTRA_TEXT, note.ifEmpty { activity.getString(R.string.bug_share_text) })
                 clipData = ClipData.newRawUri("", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            activity.startActivity(Intent.createChooser(send, "Hata raporunu paylaş"))
+            activity.startActivity(Intent.createChooser(send, activity.getString(R.string.bug_share_chooser)))
         } catch (_: Exception) {
-            Toast.makeText(activity, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, R.string.bug_share_failed, Toast.LENGTH_SHORT).show()
         }
     }
 

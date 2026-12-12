@@ -10,6 +10,7 @@
 #include "JsonSerializer.h"
 #include "storage/SessionRecorder.h"
 #include "storage/DxfExporter.h"
+#include "utils/Lang.h"
 
 // Oturum kaydı (storage/SessionRecorder.h): sahneyi değiştiren her çağrı, çağrıdan ÖNCE yazılır (çökmede suçlu dosyada).
 #define REC(...) SessionRecorder::event(__VA_ARGS__)
@@ -172,6 +173,16 @@ Java_com_ms_simplesketch_NativeLib_wasLastTouchMiss(JNIEnv *env, jobject thiz) {
     SceneLock lock(sceneMutex());
     if (g_renderer == nullptr) return JNI_FALSE;
     return g_renderer->getLastTouchWasMiss() ? JNI_TRUE : JNI_FALSE;
+}
+
+// Çekirdekten gelen metinlerin dili (uyarılar, Özellikler paneli, kısıt listesi, ölçü başlıkları).
+// "tr" → Türkçe, başka her şey → İngilizce. Global bir bayrak; sahne kilidi gerekmez.
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_setLanguage(JNIEnv *env, jobject thiz, jstring code) {
+    const char* c = env->GetStringUTFChars(code, nullptr);
+    lang::current() = (c && std::string(c) == "tr") ? lang::Language::Turkish : lang::Language::English;
+    if (c) env->ReleaseStringUTFChars(code, c);
 }
 
 extern "C"

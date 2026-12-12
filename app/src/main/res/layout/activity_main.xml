@@ -49,7 +49,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_menu"
                 app:tint="@color/white"
-                android:contentDescription="Menü"
+                android:contentDescription="@string/desc_menu"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -59,7 +59,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_draw"
                 app:tint="@color/white"
-                android:contentDescription="Çiz"
+                android:contentDescription="@string/desc_draw"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -69,7 +69,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_trim"
                 app:tint="@color/white"
-                android:contentDescription="Düzenleme Araçları"
+                android:contentDescription="@string/panel_edit"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -79,7 +79,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_intersection"
                 app:tint="@color/white"
-                android:contentDescription="Kısıtlamalar"
+                android:contentDescription="@string/panel_constraints"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -89,7 +89,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_length"
                 app:tint="@color/white"
-                android:contentDescription="Boyutsal Kısıtlamalar"
+                android:contentDescription="@string/panel_dimensions"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -99,7 +99,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_constraint_list"
                 app:tint="@color/white"
-                android:contentDescription="Kısıtlama Listesi"
+                android:contentDescription="@string/constraint_list_title"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
         </LinearLayout>
@@ -177,7 +177,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_point"
                 app:tint="@color/white"
-                android:contentDescription="Nokta"
+                android:contentDescription="@string/shape_point"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -187,7 +187,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_line"
                 app:tint="@color/white"
-                android:contentDescription="Çizgi"
+                android:contentDescription="@string/shape_line"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -197,7 +197,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_arc"
                 app:tint="@color/white"
-                android:contentDescription="Yay"
+                android:contentDescription="@string/shape_arc"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -207,7 +207,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_ring"
                 app:tint="@color/white"
-                android:contentDescription="Halka"
+                android:contentDescription="@string/shape_circle"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -217,7 +217,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_rect"
                 app:tint="@color/white"
-                android:contentDescription="Dikdörtgen"
+                android:contentDescription="@string/shape_rectangle"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <ImageButton
@@ -227,7 +227,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_polyline"
                 app:tint="@color/white"
-                android:contentDescription="Polyline"
+                android:contentDescription="@string/shape_polyline"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
             <FrameLayout
@@ -241,7 +241,7 @@
                     android:layout_height="wrap_content"
                     android:src="@drawable/ic_polygon"
                     app:tint="@color/white"
-                    android:contentDescription="Çokgen"
+                    android:contentDescription="@string/shape_polygon"
                     style="@style/Widget.AppCompat.Button.Borderless"/>
 
                 <TextView
@@ -271,7 +271,7 @@
                 android:layout_weight="1"
                 android:src="@drawable/ic_ellipse"
                 app:tint="@color/white"
-                android:contentDescription="Elips"
+                android:contentDescription="@string/shape_ellipse"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
         </LinearLayout>
@@ -307,7 +307,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Kısıtlamalar"
+                android:text="@string/panel_constraints"
                 android:textColor="@color/white"
                 android:textSize="15sp"
                 android:textStyle="bold"/>
@@ -318,7 +318,7 @@
                 android:layout_height="44dp"
                 android:src="@drawable/ic_show_constraints"
                 app:tint="@color/white"
-                android:contentDescription="Tümünü Göster/Gizle"
+                android:contentDescription="@string/show_hide_all"
                 style="@style/Widget.AppCompat.Button.Borderless"/>
 
         </LinearLayout>
@@ -327,7 +327,7 @@
             android:id="@+id/tvConstraintListEmpty"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Henüz kısıtlama yok"
+            android:text="@string/constraint_list_empty"
             android:textColor="#FF888888"
             android:textSize="13sp"
             android:padding="16dp"

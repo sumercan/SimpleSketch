@@ -30,67 +30,67 @@ import androidx.core.content.ContextCompat
  * kendimiz yakalıyoruz (toast sürümünde o telefonda çalışan yol) ve baloncuğu kendimiz
  * çiziyoruz; böylece her sürümde aynı davranır.
  *
- * Anahtar ikonun `contentDescription`'ı. Yeni bir ikon eklerken buraya da bir satır
- * ekle; eksikse yalnızca ikonun adı gösterilir. Metinler kısa (~70 karakter): baloncuk
+ * Anahtar ikonun `contentDescription`'ı (dile göre değişir; eşleme kaynak kimlikleriyle).
+ * Yeni bir ikon eklerken buraya da bir satır ekle; eksikse yalnızca ikonun adı gösterilir. Metinler kısa (~70 karakter): baloncuk
  * bir bakışta okunmalı.
  */
 object IconHelp {
 
-    private val texts = mapOf(
+    // İkon adı (contentDescription) → açıklama; ikisi de dile göre değişir, eşleme
+    // kaynak kimlikleriyle yapılır (arayüz dili, 2026-12-12).
+    private val texts = listOf(
         // Alt bar
-        "Menü" to "Menü: kaydet, aç, geri al, yeniden hesapla ve diğer komutlar",
-        "Çiz" to "Çiz: nokta, çizgi, yay, daire gibi şekil çizme araçları",
-        "Düzenleme Araçları" to "Düzenleme: kırp, uzat, yuvarlat, aynala, döndür gibi araçlar",
-        "Kısıtlamalar" to "Kısıtlamalar: yatay, dikey, teğet gibi geometrik ilişkiler",
-        "Boyutsal Kısıtlamalar" to "Ölçüler: uzunluk, mesafe, yarıçap ve açı ölçüsü verir",
-        "Kısıtlama Listesi" to "Kısıtlama Listesi: tüm kısıtlamaları gör, gizle ya da sil",
+        R.string.desc_menu to R.string.help_menu,
+        R.string.desc_draw to R.string.help_draw,
+        R.string.panel_edit to R.string.help_edit,
+        R.string.panel_constraints to R.string.help_constraints,
+        R.string.panel_dimensions to R.string.help_dimensions,
+        R.string.constraint_list_title to R.string.help_constraint_list,
 
         // Çizim
-        "Nokta" to "Nokta: dokunduğun yere bağımsız bir nokta koyar",
-        "Çizgi" to "Çizgi: başlangıçtan bitişe sürükleyerek düz çizgi çizer",
-        "Yay" to "Yay: sırayla merkeze, başlangıca ve bitişe dokun",
-        "Halka" to "Daire: merkezden dışa sürükleyerek çizer",
-        "Dikdörtgen" to "Dikdörtgen: köşeden karşı köşeye sürükleyerek çizer",
-        "Polyline" to "Çoklu çizgi: her sürükleme bağlı bir parça ekler, dokununca biter",
-        "Çokgen" to "Çokgen: önce kenar sayısını gir, sonra merkezden sürükle",
-        "Elips" to "Elips: köşeden köşeye sürüklenen kutunun içine çizilir",
+        R.string.shape_point to R.string.help_point,
+        R.string.shape_line to R.string.help_line,
+        R.string.shape_arc to R.string.help_arc,
+        R.string.shape_circle to R.string.help_circle,
+        R.string.shape_rectangle to R.string.help_rectangle,
+        R.string.shape_polyline to R.string.help_polyline,
+        R.string.shape_polygon to R.string.help_polygon,
+        R.string.shape_ellipse to R.string.help_ellipse,
 
         // Düzenleme
-        "Kırp" to "Kırp: kesişimler arasındaki parçaya dokun, o parça silinir",
-        "Uzat" to "Uzat: şeklin ucuna dokun, ilk karşılaştığı şekle kadar uzar",
-        "Yuvarlat" to "Yuvarlat: iki şekle dokun, yarıçapı gir; köşe yayla yuvarlanır",
-        "Pah" to "Pah: iki çizgiye dokun, mesafeyi gir; köşe düz kesilir",
-        "Öteleme" to "Öteleme: şekle dokun, mesafeyi gir; paralel kopya eklenir",
-        "Aynala" to "Aynala: önce şekle, sonra eksen çizgisine dokun; ayna kopyası",
-        "Dizi" to "Dizi: şekle, sonra adım yönüne dokun; adet gir, kopyalar dizilir",
-        "Döndür" to "Döndür: şekle, sonra pivot noktasına dokun; açıyı gir",
-        "Ölçekle" to "Ölçekle: şekle, sonra pivot noktasına dokun; katsayıyı gir",
-        "Kutu Seç" to "Kutu Seç: sürükle, kutuya giren tüm şekiller seçilir",
+        R.string.tool_trim to R.string.help_trim,
+        R.string.tool_extend to R.string.help_extend,
+        R.string.tool_fillet to R.string.help_fillet,
+        R.string.tool_chamfer to R.string.help_chamfer,
+        R.string.tool_offset to R.string.help_offset,
+        R.string.tool_mirror to R.string.help_mirror,
+        R.string.tool_array to R.string.help_array,
+        R.string.tool_rotate to R.string.help_rotate,
+        R.string.tool_scale to R.string.help_scale,
+        R.string.tool_box_select to R.string.help_box_select,
 
         // Kısıtlamalar
-        "Kesişim" to "Kesişim: iki şekle dokun, kesiştikleri yere nokta konur",
-        "Yardımcı Göster/Gizle" to "Yardımcı geometriyi göster ya da gizle",
-        "Snap" to "Snap: çizerken mevcut noktalara ve 45°'lik açılara yapışır",
-        "Izgara" to "Izgara: kılavuz ızgarayı gösterir ve noktaları ona yapıştırır",
-        "Ortho" to "Ortho: çizimi yatay ya da dikey doğrultuya kilitler",
-        "Teğet" to "Teğet: bir çizgi ile daireye ya da iki daireye dokun",
-        "Yatay" to "Yatay: dokunduğun çizgiyi yatay tutar",
-        "Dikey" to "Dikey: dokunduğun çizgiyi dikey tutar",
-        "Paralel" to "Paralel: iki çizgiye dokun, birbirine paralel kalırlar",
-        "Çakışık" to "Çakışık: önce bir noktaya, sonra başka bir noktaya, şekle ya da eksene dokun",
-        "Eş Uzunluk" to "Eş uzunluk: iki çizgiye dokun boyları, iki daire/yaya dokun yarıçapları eşit kalır",
-        "Eş Yarıçap" to "Eş yarıçap: iki yay ya da daireye dokun, yarıçaplar eşit kalır",
-        "Eş Merkezli" to "Eş merkezli: iki yay ya da dairenin merkezini çakıştırır",
-        "Sabit Nokta" to "Sabit nokta: bir noktaya dokun, X/Y koordinatına kilitlenir",
-        "Simetri" to "Simetri: iki noktaya, sonra eksene dokun; aynada takip ederler",
-        "Kısıtlama Sil" to "Kısıtlama sil: ekrandaki kısıtlama simgesine dokun, kaldırılır",
+        R.string.tool_intersection to R.string.help_intersection,
+        R.string.tool_show_construction to R.string.help_show_construction,
+        R.string.tool_snap to R.string.help_snap,
+        R.string.tool_grid to R.string.help_grid,
+        R.string.tool_ortho to R.string.help_ortho,
+        R.string.tool_tangent to R.string.help_tangent,
+        R.string.tool_horizontal to R.string.help_horizontal,
+        R.string.tool_vertical to R.string.help_vertical,
+        R.string.tool_parallel to R.string.help_parallel,
+        R.string.tool_coincident to R.string.help_coincident,
+        R.string.tool_equal_length to R.string.help_equal_length,
+        R.string.tool_fixed_point to R.string.help_fixed_point,
+        R.string.tool_symmetric to R.string.help_symmetric,
+        R.string.tool_delete_constraint to R.string.help_delete_constraint,
 
         // Boyutlar
-        "Mesafe" to "Mesafe: çizgiye dokun boyunu, iki noktaya dokun aralığını ölçer",
-        "Yarıçap" to "Yarıçap: yay ya da daireye dokun, yarıçap ölçüsü verir",
-        "Yatay Mesafe" to "Yatay mesafe: iki nokta arasındaki X farkını sabitler",
-        "Dikey Mesafe" to "Dikey mesafe: iki nokta arasındaki Y farkını sabitler",
-        "Açı" to "Açı: iki çizgiye, ya da çizgi ve eksene dokun; açıyı sabitler",
+        R.string.tool_distance to R.string.help_distance,
+        R.string.tool_radius to R.string.help_radius,
+        R.string.tool_distance_h to R.string.help_distance_h,
+        R.string.tool_distance_v to R.string.help_distance_v,
+        R.string.tool_angle to R.string.help_angle,
     )
 
     private const val HIDE_AFTER_RELEASE_MS = 2500L
@@ -99,8 +99,10 @@ object IconHelp {
     private var bubble: PopupWindow? = null
     private val hideBubble = Runnable { dismiss() }
 
-    fun textFor(description: CharSequence?): String? =
-        description?.toString()?.let { texts[it] ?: it }
+    fun textFor(ctx: android.content.Context, description: CharSequence?): String? {
+        val d = description?.toString() ?: return null
+        return texts.firstOrNull { ctx.getString(it.first) == d }?.let { ctx.getString(it.second) } ?: d
+    }
 
     /**
      * [root] altındaki açıklaması olan TÜM ImageButton'lara uzun basma baloncuğu bağlar.
@@ -109,7 +111,7 @@ object IconHelp {
     @SuppressLint("ClickableViewAccessibility")   // dokunuşu TÜKETMİYOR, yalnızca izliyor
     fun attachAll(root: View) {
         if (root is ImageButton) {
-            val text = textFor(root.contentDescription) ?: return
+            val text = textFor(root.context, root.contentDescription) ?: return
             root.setOnLongClickListener { show(it, text); true }
             root.setOnTouchListener { _, e ->
                 if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {

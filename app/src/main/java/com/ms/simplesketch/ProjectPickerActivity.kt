@@ -71,6 +71,7 @@ class ProjectPickerActivity : AppCompatActivity() {
         countLabel = findViewById(R.id.projectCount)
 
         findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { showHelpDialog() }
+        findViewById<ImageButton>(R.id.btnLanguage).setOnClickListener { AppLanguage.showPicker(this) }
 
         setupDraftCard()
 
@@ -99,33 +100,7 @@ class ProjectPickerActivity : AppCompatActivity() {
     private fun showHelpDialog() {
         SketchDialogs.builder(this)
             .setTitle(R.string.help_title)
-            .setMessage(
-                "SimpleSketch bir 2D CAD çizim uygulamasıdır.\n\n" +
-                "BU EKRAN\n" +
-                "• \"Yeni Çizim\" boş bir tuval açar, \"Dosyadan Aç\" cihazdaki bir " +
-                ".json projesini ekler.\n" +
-                "• Kaydetmeden çıktığınız çizim kaybolmaz: listenin üstünde " +
-                "\"Kaydedilmemiş çizim\" kartı olarak bekler. Dokunarak kaldığınız yerden " +
-                "devam eder, ☰ → Kaydet ile dosyaya dönüştürürsünüz.\n" +
-                "• Kayıtlı bir projeye dokunarak açarsınız. Kartın sağındaki ⋮ (ya da " +
-                "karta uzun basmak) yeniden adlandırma, listeden kaldırma ve silme " +
-                "seçeneklerini gösterir.\n\n" +
-                "ÇİZİM EKRANI\n" +
-                "• Çizim: alt menüden bir şekil seçip ekrana dokunarak/sürükleyerek " +
-                "çizersiniz.\n" +
-                "• Seçim: bir şekle dokunup sürükleyerek taşırsınız; boş alana dokunup " +
-                "sürüklemek görünümü kaydırır. İki parmakla yakınlaştırıp " +
-                "uzaklaştırabilirsiniz.\n" +
-                "• Kısıtlamalar: iki şekil arasına yatay/dikey/paralel/teğet gibi " +
-                "ilişkiler, Boyutlar panelinden de uzunluk/yarıçap/açı gibi ölçüler " +
-                "verebilirsiniz.\n" +
-                "• Snap/Izgara/Ortho: Snap mevcut noktalara ve 45°'lik açılara yapışır, " +
-                "Izgara bir kılavuz gösterip ona yapıştırır, Ortho çizimi yatay/dikeye " +
-                "kilitler.\n" +
-                "• Menü (☰): kaydetme, geri alma, \"Yeniden Hesapla\" ve çizimi ekrana " +
-                "sığdırma komutları burada. Kayıtlı bir proje açılırken çizim zaten " +
-                "kendiliğinden ekrana sığdırılır."
-            )
+            .setMessage(R.string.help_message)
             .setPositiveButton(R.string.help_ok, null)
             .show()
     }
@@ -161,7 +136,7 @@ class ProjectPickerActivity : AppCompatActivity() {
         draftCard.visibility = if (modified == null) View.GONE else View.VISIBLE
         if (modified != null) {
             draftCard.findViewById<TextView>(R.id.projectMeta).text =
-                getString(R.string.draft_meta, ProjectStore.formatDate(modified))
+                getString(R.string.draft_meta, ProjectStore.formatDate(this, modified))
         }
     }
 

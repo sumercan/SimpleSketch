@@ -5,6 +5,7 @@
 #include <vector>
 #include "../utils/Utils.h"
 #include <cmath>
+#include "../utils/Lang.h"
 
 InputHandler::InputHandler(ShapeBox* box) {
     this->box = box;
@@ -233,7 +234,7 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
                 pickCycleShape = cl[k].bShape->parent; pickCyclePart = cl[k].part;
                 box->pendingPickInfo = ConstraintList::gripLabel(box, pickCycleShape, (int)pickCyclePart) + " · " +
                                        std::to_string(k + 1) + "/" + std::to_string(cl.size()) +
-                                       (downSticky ? "" : " — sıradaki için aynı noktaya tekrar dokunun");
+                                       (downSticky ? "" : TR(" — sıradaki için aynı noktaya tekrar dokunun", " — tap the same point again for the next one"));
             } else {
                 pickCycleValid = false;
             }

@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 #include <iomanip>
+#include "../utils/Lang.h"
 
 Point* ShapeRepository::create_point(ShapeBox* box, double x, double y, float r, float g, float b, float s) {
     auto p = new Point(x, y, r, g, b, s);
@@ -79,11 +80,11 @@ void ShapeRepository::create_rect(ShapeBox* box, double x1, double y1, double x2
 bool ShapeRepository::create_polygon(ShapeBox* box, double cx, double cy, double radius, int sides,
                                      float thickness, float r, float g, float b) {
     if (sides < 3) {
-        box->reportConstraintConflict("Çokgen en az 3 kenara sahip olmalı.");
+        box->reportConstraintConflict(TR("Çokgen en az 3 kenara sahip olmalı.", "A polygon must have at least 3 sides."));
         return false;
     }
     if (radius < 1.0f) {
-        box->reportConstraintConflict("Çokgen yarıçapı çok küçük.");
+        box->reportConstraintConflict(TR("Çokgen yarıçapı çok küçük.", "Polygon radius is too small."));
         return false;
     }
 
@@ -878,28 +879,28 @@ static std::string formatShapeInfo(Shape* s) {
     os << std::fixed << std::setprecision(kDisplayDecimals);
     switch (d.category) {
         case CAT_POINT:
-            os << "Nokta\nX: " << displayValue(d.point.x) << "\nY: " << displayValue(d.point.y);
+            os << TR("Nokta\nX: ", "Point\nX: ") << displayValue(d.point.x) << "\nY: " << displayValue(d.point.y);
             break;
         case CAT_LINE:
-            os << "Çizgi\nBaşlangıç: (" << displayValue(d.line.x1) << ", " << displayValue(d.line.y1) << ")\n"
-               << "Bitiş: (" << displayValue(d.line.x2) << ", " << displayValue(d.line.y2) << ")";
+            os << TR("Çizgi\nBaşlangıç: (", "Line\nStart: (") << displayValue(d.line.x1) << ", " << displayValue(d.line.y1) << ")\n"
+               << TR("Bitiş: (", "End: (") << displayValue(d.line.x2) << ", " << displayValue(d.line.y2) << ")";
             break;
         case CAT_ARC: {
             constexpr float kRadToDeg = 180.0f / (float) M_PI;
-            os << "Yay\nMerkez: (" << displayValue(d.arc.cx) << ", " << displayValue(d.arc.cy) << ")\n"
-               << "Yarıçap: " << d.arc.radius << "\n"
-               << "Başlangıç Açısı: " << (d.arc.startAngle * kRadToDeg) << "°\n"
-               << "Açı Aralığı: " << (d.arc.sweepAngle * kRadToDeg) << "°";
+            os << TR("Yay\nMerkez: (", "Arc\nCenter: (") << displayValue(d.arc.cx) << ", " << displayValue(d.arc.cy) << ")\n"
+               << TR("Yarıçap: ", "Radius: ") << d.arc.radius << "\n"
+               << TR("Başlangıç Açısı: ", "Start Angle: ") << (d.arc.startAngle * kRadToDeg) << "°\n"
+               << TR("Açı Aralığı: ", "Sweep Angle: ") << (d.arc.sweepAngle * kRadToDeg) << "°";
             break;
         }
         case CAT_RING:
-            os << "Halka\nMerkez: (" << displayValue(d.ring.cx) << ", " << displayValue(d.ring.cy) << ")\n"
-               << "Yarıçap: " << d.ring.radius;
+            os << TR("Halka\nMerkez: (", "Circle\nCenter: (") << displayValue(d.ring.cx) << ", " << displayValue(d.ring.cy) << ")\n"
+               << TR("Yarıçap: ", "Radius: ") << d.ring.radius;
             break;
         case CAT_ELLIPSE:
-            os << "Elips\nMerkez: (" << displayValue(d.ellipse.cx) << ", " << displayValue(d.ellipse.cy) << ")\n"
-               << "Yatay Yarı-eksen: " << d.ellipse.rx << "\n"
-               << "Dikey Yarı-eksen: " << d.ellipse.ry;
+            os << TR("Elips\nMerkez: (", "Ellipse\nCenter: (") << displayValue(d.ellipse.cx) << ", " << displayValue(d.ellipse.cy) << ")\n"
+               << TR("Yatay Yarı-eksen: ", "Horizontal Semi-axis: ") << d.ellipse.rx << "\n"
+               << TR("Dikey Yarı-eksen: ", "Vertical Semi-axis: ") << d.ellipse.ry;
             break;
     }
     return os.str();
@@ -913,14 +914,14 @@ static std::string formatShapeInfo(Shape* s) {
 static std::string formatGripInfo(const ShapeBox* box, Shape* s, ShapeType part) {
     const char* label;
     switch (part) {
-        case START_POINT:           label = "Başlangıç Noktası"; break;
-        case END_POINT:             label = "Bitiş Noktası";     break;
+        case START_POINT:           label = TR("Başlangıç Noktası", "Start Point"); break;
+        case END_POINT:             label = TR("Bitiş Noktası", "End Point");     break;
         case CENTER_POINT_ARC:
         case CENTER_POINT_RING:
-        case CENTER_POINT_ELLIPSE:  label = "Merkez Noktası";    break;
-        case RX_POINT:              label = "Yatay Yarı-eksen Ucu"; break;
-        case RY_POINT:              label = "Dikey Yarı-eksen Ucu"; break;
-        default:                    label = "Nokta";             break;
+        case CENTER_POINT_ELLIPSE:  label = TR("Merkez Noktası", "Center Point");    break;
+        case RX_POINT:              label = TR("Yatay Yarı-eksen Ucu", "Horizontal Semi-axis End"); break;
+        case RY_POINT:              label = TR("Dikey Yarı-eksen Ucu", "Vertical Semi-axis End"); break;
+        default:                    label = TR("Nokta", "Point");             break;
     }
     double gx, gy;
     if (!box->getGripPosition(s, part, gx, gy)) return "";

@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "../../utils/Lang.h"
 
 bool GeometricConstraints::getCircleData(Shape* shape, double& cx, double& cy, double& radius) {
     if (!shape) return false;
@@ -150,7 +151,7 @@ bool GeometricConstraints::addHorizontal(ShapeBox* box, Shape* shape) {
     box->geometricConstraints.push_back({GC_HORIZONTAL, shape});
     box->pendingConstraintWarning.clear();
     if (!rotateThenSolveOrReject(box, static_cast<Line*>(shape), 1.0, 0.0,
-            "Bu çizgi yatay yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu çizgi yatay yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This line cannot be made horizontal; it conflicts with other constraints. Remove one of the constraints."))) {
         ConstraintSolver::restoreSubgraph(sub, geomBefore);   // yaklaşmanın döndürdüğü yapı da geri gelsin
         box->geometricConstraints = savedGcs;
         return false;
@@ -178,7 +179,7 @@ bool GeometricConstraints::addVertical(ShapeBox* box, Shape* shape) {
     box->geometricConstraints.push_back({GC_VERTICAL, shape});
     box->pendingConstraintWarning.clear();
     if (!rotateThenSolveOrReject(box, static_cast<Line*>(shape), 0.0, 1.0,
-            "Bu çizgi dikey yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu çizgi dikey yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This line cannot be made vertical; it conflicts with other constraints. Remove one of the constraints."))) {
         ConstraintSolver::restoreSubgraph(sub, geomBefore);   // yaklaşmanın döndürdüğü yapı da geri gelsin
         box->geometricConstraints = savedGcs;
         return false;
@@ -259,7 +260,7 @@ bool GeometricConstraints::addParallel(ShapeBox* box, Shape* a, Shape* b) {
     box->geometricConstraints.push_back({GC_PARALLEL, a, b});
     box->pendingConstraintWarning.clear();
     if (!solvePairOrReject(box, a, b,
-            "Bu çizgiler paralel yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.",
+            TR("Bu çizgiler paralel yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "These lines cannot be made parallel; it conflicts with other constraints. Remove one of the constraints."),
             rotateToParallel)) {
         box->geometricConstraints.pop_back();
         return false;
@@ -284,7 +285,7 @@ bool GeometricConstraints::addEqualLength(ShapeBox* box, Shape* a, Shape* b, boo
     if (!box || !a || !b || a == b) return false;
     if (isRadiusShape(a) && isRadiusShape(b)) return addEqualRadius(box, a, b);
     if ((dynamic_cast<Line*>(a) && isRadiusShape(b)) || (dynamic_cast<Line*>(b) && isRadiusShape(a))) {
-        box->reportConstraintConflict("Eş Uzunluk: iki çizgi ya da iki daire/yay seçin.");
+        box->reportConstraintConflict(TR("Eş Uzunluk: iki çizgi ya da iki daire/yay seçin.", "Equal Length: select two lines or two circles/arcs."));
         return false;
     }
     if (!dynamic_cast<Line*>(a) || !dynamic_cast<Line*>(b)) return false;
@@ -293,7 +294,7 @@ bool GeometricConstraints::addEqualLength(ShapeBox* box, Shape* a, Shape* b, boo
     box->pendingConstraintWarning.clear();
     if (!solveNow) return true;
     if (!solvePairOrReject(box, a, b,
-            "Bu çizgiler eş uzunluk yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu çizgiler eş uzunluk yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "These lines cannot be made equal length; it conflicts with other constraints. Remove one of the constraints."))) {
         box->geometricConstraints.pop_back();
         return false;
     }
@@ -309,7 +310,7 @@ bool GeometricConstraints::addEqualRadius(ShapeBox* box, Shape* a, Shape* b) {
     box->geometricConstraints.push_back({GC_EQUAL_RADIUS, a, b});
     box->pendingConstraintWarning.clear();
     if (!solvePairOrReject(box, a, b,
-            "Bu şekiller eş yarıçap yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu şekiller eş yarıçap yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "These shapes cannot be given equal radii; it conflicts with other constraints. Remove one of the constraints."))) {
         box->geometricConstraints.pop_back();
         return false;
     }
@@ -325,7 +326,7 @@ bool GeometricConstraints::addConcentric(ShapeBox* box, Shape* a, Shape* b) {
     box->geometricConstraints.push_back({GC_CONCENTRIC, a, b});
     box->pendingConstraintWarning.clear();
     if (!solvePairOrReject(box, a, b,
-            "Bu şekiller eş merkezli yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu şekiller eş merkezli yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "These shapes cannot be made concentric; it conflicts with other constraints. Remove one of the constraints."))) {
         box->geometricConstraints.pop_back();
         return false;
     }
@@ -343,7 +344,7 @@ bool GeometricConstraints::addSymmetric(ShapeBox* box, Shape* a, ShapeType gripA
                                         Shape* axisLine, CoincidentMasterCategory axisRef) {
     if (!box || !a || !b) return false;
     if (a == b && gripA == gripB) {
-        box->reportConstraintConflict("Bir nokta kendisiyle simetrik yapılamaz.");
+        box->reportConstraintConflict(TR("Bir nokta kendisiyle simetrik yapılamaz.", "A point cannot be made symmetric with itself."));
         return false;
     }
     // AYNI YAYIN İKİ NOKTASI YASAK (kullanıcı cihazda buldu, 2026-08-31: "yayın
@@ -364,8 +365,8 @@ bool GeometricConstraints::addSymmetric(ShapeBox* box, Shape* a, ShapeType gripA
     // Çizginin kendi iki ucu da MEŞRU: Line'ın 4 kanalı var, iki uç da serbest.
     if (a == b && dynamic_cast<Arc*>(a)) {
         box->reportConstraintConflict(
-            "Bir yayın kendi noktaları birbirine göre simetrik yapılamaz "
-            "(yay noktaya çökerdi). İki AYRI şeklin noktalarını seçin.");
+            TR("Bir yayın kendi noktaları birbirine göre simetrik yapılamaz "
+            "(yay noktaya çökerdi). İki AYRI şeklin noktalarını seçin.", "An arc's own points cannot be made symmetric to each other (the arc would collapse to a point). Select points of two SEPARATE shapes."));
         return false;
     }
     double px, py;
@@ -375,12 +376,12 @@ bool GeometricConstraints::addSymmetric(ShapeBox* box, Shape* a, ShapeType gripA
     if (axisLine) {
         auto* axis = dynamic_cast<Line*>(axisLine);
         if (!axis) {
-            box->reportConstraintConflict("Simetri ekseni bir çizgi ya da X/Y ekseni olmalı.");
+            box->reportConstraintConflict(TR("Simetri ekseni bir çizgi ya da X/Y ekseni olmalı.", "The symmetry axis must be a line or the X/Y axis."));
             return false;
         }
         double dx = axis->x2 - axis->x1, dy = axis->y2 - axis->y1;
         if (std::sqrt(dx*dx + dy*dy) < 1e-6) {
-            box->reportConstraintConflict("Simetri ekseni geçerli değil (sıfır uzunluklu çizgi).");
+            box->reportConstraintConflict(TR("Simetri ekseni geçerli değil (sıfır uzunluklu çizgi).", "The symmetry axis is not valid (zero-length line)."));
             return false;
         }
         // KÖŞE NOKTASI (2026-12-04, metamorfik tohum 112): seçilen nokta eksen çizgisinin KENDİ ucu ama başka şekillerle
@@ -402,11 +403,11 @@ bool GeometricConstraints::addSymmetric(ShapeBox* box, Shape* a, ShapeType gripA
         offAxis(a, gripA, b);
         offAxis(b, gripB, a);
         if (axisLine == a || axisLine == b) {
-            box->reportConstraintConflict("Bir çizginin noktaları kendi üzerine simetrik yapılamaz.");
+            box->reportConstraintConflict(TR("Bir çizginin noktaları kendi üzerine simetrik yapılamaz.", "A line's points cannot be made symmetric about the line itself."));
             return false;
         }
     } else if (axisRef != CMC_AXIS_X && axisRef != CMC_AXIS_Y) {
-        box->reportConstraintConflict("Simetri ekseni seçilmedi.");
+        box->reportConstraintConflict(TR("Simetri ekseni seçilmedi.", "No symmetry axis selected."));
         return false;
     }
 
@@ -446,7 +447,7 @@ bool GeometricConstraints::addSymmetric(ShapeBox* box, Shape* a, ShapeType gripA
     // Mesafe ile eksen çizgisine bağlı olduğundan approachByDrag'ın rijit dalına girmiyor, sürükleme hedefe 13 kala takılıyordu).
     // Sıra BİLEREK eski deneme önce: kabul ettiği her sonuç aynen kalır ("kısıta katılmayan uç yerinde kalır" kuralı,
     // test_ui_mirror_and_symmetric — öteleme önce olsaydı serbest çizgi bütünüyle kayardı).
-    const std::string msg = "Bu simetri başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.";
+    const std::string msg = TR("Bu simetri başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This symmetry conflicts with other constraints. Remove one of the constraints.");
     std::vector<Shape*> sub;
     ConstraintSolver::collectSubgraph(box, a, sub);
     const std::vector<double> original = ConstraintSolver::snapshotSubgraph(sub);
@@ -651,7 +652,7 @@ bool GeometricConstraints::addTangent(ShapeBox* box, Shape* a, Shape* b, bool so
     if (!solveNow) return true;
     box->pendingConstraintWarning.clear();
     const std::string conflictMsg =
-            "Bu teğetlik başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.";
+            TR("Bu teğetlik başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This tangency conflicts with other constraints. Remove one of the constraints.");
 
     // ► "Önce" durumu — İKİ ayrı bozulma ölçütü için (bkz. kTangentRunawaySpanFactor ve
     //   kTangentCollapseRatio). İkisi de aynı kök nedenin iki yüzü: donmuş çizgi,
@@ -724,9 +725,9 @@ bool GeometricConstraints::addTangent(ShapeBox* box, Shape* a, Shape* b, bool so
         // şekli uçurduysa/üst üste bindirdiyse kullanıcıya YAPILACAK ŞEYİ söylüyoruz.
         if (ok) {
             box->reportConstraintConflict(
-                    "Bu teğetlik şekli yok ederdi (daire çizimin dışına taşar ya da başka bir "
+                    TR("Bu teğetlik şekli yok ederdi (daire çizimin dışına taşar ya da başka bir "
                     "dairenin üstüne biner) ve uygulanmadı. Çizgiyi yatay/paralel yapın ya da "
-                    "kısıtlamalardan birini kaldırıp yeniden deneyin.");
+                    "kısıtlamalardan birini kaldırıp yeniden deneyin.", "This tangency would destroy the shape (the circle would leave the drawing or land on top of another circle) and was not applied. Make the line horizontal/parallel, or remove one of the constraints and try again."));
         }
         return false;
     }

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include "../utils/Lang.h"
 
 // Döndürülen grip'ler: her biri için pivottan bir "yarıçap omurgası" kurulur (bkz.
 // linkPolar). Halka/yayın yarıçapı grip değil, ayrıca Eş Yarıçap alır. Yayda uçlar
@@ -148,18 +149,20 @@ bool RotateTool::rotateAt(ShapeBox* box, Shape* target, double pivotX, double pi
                           double stepDeg, int count) {
     if (!box || !target) return false;
     if (polarGrips(target).empty()) {
-        box->reportConstraintConflict("Döndürme yalnızca nokta, çizgi, yay ve halka için yapılabilir.");
+        box->reportConstraintConflict(TR("Döndürme yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Rotate works only on points, lines, arcs and circles."));
         return false;
     }
     if (count < 2) {
-        box->reportConstraintConflict("Döndür en az 2 örnek içermeli (orijinal + en az 1 kopya).");
+        box->reportConstraintConflict(TR("Döndür en az 2 örnek içermeli (orijinal + en az 1 kopya).", "Rotate must contain at least 2 instances (original + at least 1 copy)."));
         return false;
     }
     std::vector<ArrayTool::ProfilePart> parts;
     bool closed = false;
     ArrayTool::profileParts(box, target, parts, closed);
     if ((size_t)count * parts.size() > (size_t)kMaxCount) {
-        box->reportConstraintConflict("Döndür en fazla " + std::to_string(kMaxCount) + " şekil üretebilir.");
+        box->reportConstraintConflict(lang::isEnglish()
+            ? "Rotate can produce at most " + std::to_string(kMaxCount) + " shapes."
+            : "Döndür en fazla " + std::to_string(kMaxCount) + " şekil üretebilir.");
         return false;
     }
     if (!std::isfinite(stepDeg)) return false;
@@ -176,7 +179,7 @@ bool RotateTool::rotateAt(ShapeBox* box, Shape* target, double pivotX, double pi
             else allInvariant = false;
         }
         if (allInvariant) {
-            box->reportConstraintConflict("Daire kendi merkezi etrafında döndürülürse kopyalar üst üste biner — başka bir pivot seçin.");
+            box->reportConstraintConflict(TR("Daire kendi merkezi etrafında döndürülürse kopyalar üst üste biner — başka bir pivot seçin.", "Rotating a circle about its own centre puts the copies on top of each other — choose another pivot."));
             return false;
         }
     }
@@ -186,7 +189,7 @@ bool RotateTool::rotateAt(ShapeBox* box, Shape* target, double pivotX, double pi
         if (m < 0) m += 360.0;
         if (m < 1e-6 || 360.0 - m < 1e-6) {
             box->reportConstraintConflict(
-                "Bu açı ve adetle kopyalar üst üste biniyor (adım × adet 360°'yi aşıyor).");
+                TR("Bu açı ve adetle kopyalar üst üste biniyor (adım × adet 360°'yi aşıyor).", "With this angle and count the copies overlap (step × count exceeds 360°)."));
             return false;
         }
     }
@@ -304,7 +307,7 @@ bool RotateTool::rotateAt(ShapeBox* box, Shape* target, double pivotX, double pi
         discardCopies();
         if (pivotPoint) MirrorTool::discardShape(box, pivotPoint);
         box->reportConstraintConflict(
-            "Döndürülen kopyalar orijinale bağlanamadı (kısıtlamalarla çelişiyor); kopya oluşturulmadı.");
+            TR("Döndürülen kopyalar orijinale bağlanamadı (kısıtlamalarla çelişiyor); kopya oluşturulmadı.", "The rotated copies could not be attached to the original (conflicts with constraints); no copy was created."));
         return false;
     }
     }   // HistoryBatch

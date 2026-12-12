@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include "../utils/Lang.h"
 
 // Şeklin dizide taşınan grip'leri. Her biri için örnekten örneğe bir OMURGA çizgisi
 // kurulur (bkz. linkArray). Halkanın yarıçapı grip değil, ayrıca Eş Yarıçap alır.
@@ -382,18 +383,20 @@ static bool linkArray(ShapeBox* box, const std::vector<Shape*>& inst, double dx,
 bool ArrayTool::arrayAt(ShapeBox* box, Shape* target, double dx, double dy, int count) {
     if (!box || !target) return false;
     if (count < 2) {
-        box->reportConstraintConflict("Dizi en az 2 örnek içermeli (orijinal + en az 1 kopya).");
+        box->reportConstraintConflict(TR("Dizi en az 2 örnek içermeli (orijinal + en az 1 kopya).", "An array must contain at least 2 instances (original + at least 1 copy)."));
         return false;
     }
     std::vector<ProfilePart> parts;
     bool closed = false;
     profileParts(box, target, parts, closed);
     if ((size_t)count * parts.size() > (size_t)kMaxCount) {
-        box->reportConstraintConflict("Dizi en fazla " + std::to_string(kMaxCount) + " şekil üretebilir.");
+        box->reportConstraintConflict(lang::isEnglish()
+            ? "An array can produce at most " + std::to_string(kMaxCount) + " shapes."
+            : "Dizi en fazla " + std::to_string(kMaxCount) + " şekil üretebilir.");
         return false;
     }
     if (std::hypot(dx, dy) < 1e-6) {
-        box->reportConstraintConflict("Adım vektörü sıfır olamaz; ikinci dokunuşu ilk seçimden uzağa yapın.");
+        box->reportConstraintConflict(TR("Adım vektörü sıfır olamaz; ikinci dokunuşu ilk seçimden uzağa yapın.", "The step vector cannot be zero; make the second tap farther from the first selection."));
         return false;
     }
 
@@ -415,7 +418,7 @@ bool ArrayTool::arrayAt(ShapeBox* box, Shape* target, double dx, double dy, int 
             if (!copy) {
                 for (auto& r : inst) for (size_t i = 1; i < r.size(); ++i) MirrorTool::discardShape(box, r[i]);
                 for (size_t i = 1; i < row.size(); ++i) MirrorTool::discardShape(box, row[i]);
-                box->reportConstraintConflict("Dizi yalnızca nokta, çizgi, yay ve halka için yapılabilir.");
+                box->reportConstraintConflict(TR("Dizi yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Array works only on points, lines, arcs and circles."));
                 return false;
             }
             copy->isConstruction = part.shape->isConstruction;   // bkz. OffsetTool
@@ -477,7 +480,7 @@ bool ArrayTool::arrayAt(ShapeBox* box, Shape* target, double dx, double dy, int 
         for (auto* sp : spines) MirrorTool::discardShape(box, sp);
         for (auto& r : inst) for (size_t i = 1; i < r.size(); ++i) MirrorTool::discardShape(box, r[i]);
         box->reportConstraintConflict(
-            "Dizi kopyaları orijinale bağlanamadı (kısıtlamalarla çelişiyor); dizi oluşturulmadı.");
+            TR("Dizi kopyaları orijinale bağlanamadı (kısıtlamalarla çelişiyor); dizi oluşturulmadı.", "The array copies could not be attached to the original (conflicts with constraints); no array was created."));
         return false;
     }
     box->pushState();

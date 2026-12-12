@@ -152,7 +152,7 @@ class MainActivity : AppCompatActivity() {
                 if (wasDraft) ProjectStore.deleteDraft(this)
                 pm.currentProjectUri = it
                 pm.addTrackedUri(it)
-                showToast("Kaydedildi")
+                showToast(getString(R.string.toast_saved))
             }
         }
     }
@@ -167,7 +167,7 @@ class MainActivity : AppCompatActivity() {
                     out.write(nativeLib.exportDxf().toByteArray(Charsets.US_ASCII))
                 } != null
             } catch (e: Exception) { false }
-            showToast(if (ok) "DXF dışa aktarıldı" else "DXF yazılamadı", quick = !ok)
+            showToast(getString(if (ok) R.string.toast_dxf_exported else R.string.toast_dxf_failed), quick = !ok)
         }
     }
 
@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
             // Önce doğrula: geçersiz dosya (yanlış seçilmiş fotoğraf, bozuk JSON)
             // mevcut proje yapılırsa otomatik kayıt onun ÜZERİNE yazardı.
             if (!pm.loadFromUri(it)) {        // sadece veriyi depolar, GL çağrısı yok
-                showToast("Geçerli bir proje dosyası değil", quick = false)
+                showToast(getString(R.string.toast_not_a_project_file), quick = false)
                 return@let
             }
             contentResolver.takePersistableUriPermission(
@@ -188,12 +188,14 @@ class MainActivity : AppCompatActivity() {
             pm.currentProjectUri = it
             pm.addTrackedUri(it)
             glSurfaceView.requestRender()     // bir sonraki frame'de yüklenecek
-            showToast("Açıldı")
+            showToast(getString(R.string.toast_opened))
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Çekirdek metinleri (uyarılar, Özellikler, kısıt listesi) arayüzle aynı dilde olsun.
+        AppLanguage.syncNative(this, nativeLib)
         setContentView(R.layout.activity_main)
 
         setupGLSurface()
@@ -330,7 +332,7 @@ class MainActivity : AppCompatActivity() {
             hidePanels()
             if (!isVisible) shapeSelector.visibility = View.VISIBLE
             setActiveButton(it as ImageButton)
-            showToast("Çizim")
+            showToast(getString(R.string.panel_draw))
         }
 
         // Intersection (Kısıtlamalar): constraintSelector panelini aç/kapat
@@ -339,7 +341,7 @@ class MainActivity : AppCompatActivity() {
             hidePanels()
             if (!isVisible) constraintSelector.visibility = View.VISIBLE
             setActiveButton(it as ImageButton)
-            showToast("Kısıtlamalar")
+            showToast(getString(R.string.panel_constraints))
         }
 
         // Boyutsal Kısıtlamalar: dimensionSelector panelini aç/kapat
@@ -348,7 +350,7 @@ class MainActivity : AppCompatActivity() {
             hidePanels()
             if (!isVisible) dimensionSelector.visibility = View.VISIBLE
             setActiveButton(it as ImageButton)
-            showToast("Boyutsal Kısıtlamalar")
+            showToast(getString(R.string.panel_dimensions))
         }
 
         // Düzenleme Araçları: editSelector panelini aç/kapat
@@ -357,7 +359,7 @@ class MainActivity : AppCompatActivity() {
             hidePanels()
             if (!isVisible) editSelector.visibility = View.VISIBLE
             setActiveButton(it as ImageButton)
-            showToast("Düzenleme Araçları")
+            showToast(getString(R.string.panel_edit))
         }
     }
 
@@ -366,62 +368,62 @@ class MainActivity : AppCompatActivity() {
         // kalan parçasına dokununca o parça silinir. Kesişimi yoksa şeklin tamamı gider.
         // DRAW gibi YAPIŞKAN bir mod: boş alana dokunmak moddan çıkarmaz, arka arkaya
         // birçok kırpma yapılabilir (çıkmak için başka bir mod butonuna basılır).
-        addPanelButton(editSelector, R.drawable.ic_trim, "Kırp") {
+        addPanelButton(editSelector, R.drawable.ic_trim, getString(R.string.tool_trim)) {
             setMode(17)
             setActiveEditButton(it)
         }
         // Uzat (mode 19) — Kırp'ın tersi: bir şeklin dokunduğun UCA en yakın ucu,
         // o yönde karşılaştığı ilk şekle kadar uzar. O yönde kesişen bir şekil yoksa
         // hiçbir şey olmaz (açıklayıcı bir mesaj gösterilir). Kırp gibi YAPIŞKAN mod.
-        addPanelButton(editSelector, R.drawable.ic_extend, "Uzat") {
+        addPanelButton(editSelector, R.drawable.ic_extend, getString(R.string.tool_extend)) {
             setMode(19)
             setActiveEditButton(it)
         }
         // Yuvarlat (mode 21) — sırayla iki ÇİZGİYE dokun, sonra yarıçapı gir.
         // Dokunduğun TARAFLAR kalır (dört köşeden hangisinin yuvarlanacağını bu belirler);
         // çizgiler teğet noktalarına kadar kırpılır ya da uzatılır. Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_fillet, "Yuvarlat") {
+        addPanelButton(editSelector, R.drawable.ic_fillet, getString(R.string.tool_fillet)) {
             setMode(21)
             setActiveEditButton(it)
         }
         // Pah (mode 22) — Yuvarlat ile birebir aynı akış (sırayla iki ÇİZGİYE dokun,
         // sonra mesafeyi gir), sadece köşeye yay yerine düz bir kesme çizgisi konur.
         // Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_chamfer, "Pah") {
+        addPanelButton(editSelector, R.drawable.ic_chamfer, getString(R.string.tool_chamfer)) {
             setMode(22)
             setActiveEditButton(it)
         }
         // Öteleme (mode 23) — TEK bir çizgi/yay/halka gövdesine dokun, sonra mesafeyi
         // gir; dokunulan TARAF (Line'da hangi yön, Arc/Ring'de içeri/dışarı) belirler.
         // Orijinal şekil değişmez, bağımsız paralel bir kopya eklenir. Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_offset, "Öteleme") {
+        addPanelButton(editSelector, R.drawable.ic_offset, getString(R.string.tool_offset)) {
             setMode(23)
             setActiveEditButton(it)
         }
         // Aynala (mode 24) — ÖNCE yansıtılacak şekle dokun, SONRA eksene: ya mevcut
         // bir çizgiye, ya da X/Y eksenine. Değer dialogu yok, ikinci dokunuşta anında
         // uygulanır. Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_mirror, "Aynala") {
+        addPanelButton(editSelector, R.drawable.ic_mirror, getString(R.string.tool_mirror)) {
             setMode(24)
             setActiveEditButton(it)
         }
         // Dizi (mode 25) — ÖNCE şekle dokun, SONRA herhangi bir ikinci dokunuş: bu
         // ikisi arasındaki vektör art arda kopyalar arası ADIM'ı belirler. Ardından
         // adet (toplam örnek sayısı) dialogu. Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_array, "Dizi") {
+        addPanelButton(editSelector, R.drawable.ic_array, getString(R.string.tool_array)) {
             setMode(25)
             setActiveEditButton(it)
         }
         // Döndür (mode 26) — ÖNCE şekle dokun, SONRA pivot noktasına (bir grip'e
         // denk gelirse tam o konum kullanılır); ardından açı (derece, saat yönünün
         // tersine) dialogu. Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_rotate, "Döndür") {
+        addPanelButton(editSelector, R.drawable.ic_rotate, getString(R.string.tool_rotate)) {
             setMode(26)
             setActiveEditButton(it)
         }
         // Ölçekle (mode 27) — Döndür ile aynı akış, dialogda açı yerine katsayı
         // istenir. Yapışkan mod.
-        addPanelButton(editSelector, R.drawable.ic_scale, "Ölçekle") {
+        addPanelButton(editSelector, R.drawable.ic_scale, getString(R.string.tool_scale)) {
             setMode(27)
             setActiveEditButton(it)
         }
@@ -430,7 +432,7 @@ class MainActivity : AppCompatActivity() {
         // şekillerden BİRİNİN gövdesinden tutup sürüklemek TÜMÜNÜ birlikte taşır.
         // Yapışkan DEĞİL — bir kutu seçtikten sonra normalde SELECT'e dönülür
         // (art arda kutu seçmek istiyorsa kullanıcı butona tekrar basar).
-        addPanelButton(editSelector, R.drawable.ic_box_select, "Kutu Seç") {
+        addPanelButton(editSelector, R.drawable.ic_box_select, getString(R.string.tool_box_select)) {
             setMode(28)
             setActiveEditButton(it)
         }
@@ -438,19 +440,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupShapeButtons() {
         listOf(
-            Triple(R.id.btnPoint, 0, "Nokta"),
-            Triple(R.id.btnLine,  1, "Çizgi"),
-            Triple(R.id.btnArc,   2, "Yay"),
-            Triple(R.id.btnRing,  3, "Halka"),
-            Triple(R.id.btnRect,  4, "Dikdörtgen"),
-            Triple(R.id.btnPolyline, 5, "Polyline"),
-            Triple(R.id.btnEllipse, 7, "Elips")
+            Triple(R.id.btnPoint, 0, R.string.shape_point),
+            Triple(R.id.btnLine,  1, R.string.shape_line),
+            Triple(R.id.btnArc,   2, R.string.shape_arc),
+            Triple(R.id.btnRing,  3, R.string.shape_circle),
+            Triple(R.id.btnRect,  4, R.string.shape_rectangle),
+            Triple(R.id.btnPolyline, 5, R.string.shape_polyline),
+            Triple(R.id.btnEllipse, 7, R.string.shape_ellipse)
         ).forEach { (btnId, shape, label) ->
             findViewById<ImageButton>(btnId).setOnClickListener {
                 drawShape = shape
                 nativeLib.setDrawShape(shape)
                 setActiveShapeButton(it as ImageButton)
-                showToast(label)
+                showToast(getString(label))
             }
         }
         setActiveShapeButton(findViewById(R.id.btnPoint))
@@ -478,16 +480,16 @@ class MainActivity : AppCompatActivity() {
             setPadding(pad, pad / 2, pad, 0); addView(input)
         }
         builder
-            .setTitle("Kenar Sayısı")
+            .setTitle(R.string.polygon_sides_title)
             .setView(content)
-            .setPositiveButton("Tamam") { _, _ ->
+            .setPositiveButton(R.string.action_ok) { _, _ ->
                 val sides = input.text.toString().toIntOrNull()
                 if (sides == null || sides < 3) {
-                    showToast("En az 3 kenar gerekli", quick = false)
+                    showToast(getString(R.string.polygon_min_sides), quick = false)
                     return@setPositiveButton
                 }
                 if (sides > MAX_POLYGON_SIDES) {
-                    showToast("En fazla $MAX_POLYGON_SIDES kenar girilebilir", quick = false)
+                    showToast(getString(R.string.polygon_max_sides, MAX_POLYGON_SIDES), quick = false)
                     return@setPositiveButton
                 }
                 polygonSides = sides
@@ -496,9 +498,9 @@ class MainActivity : AppCompatActivity() {
                 nativeLib.setPolygonSides(sides)
                 nativeLib.setDrawShape(6)
                 setActiveShapeButton(findViewById(R.id.btnPolygon))
-                showToast("Çokgen ($sides kenar)")
+                showToast(getString(R.string.polygon_toast, sides))
             }
-            .setNegativeButton("İptal", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .showWithKeyboard(listOf(input))
     }
 
@@ -512,59 +514,59 @@ class MainActivity : AppCompatActivity() {
         // ikonu. Önce bir NOKTA, sonra hedef: başka bir nokta → çakışık; eksen/orijin →
         // ona çakışık; bir şeklin gövdesi → nokta o şeklin üzerinde (gövde boyunca
         // serbest). Ayrıntı: ModeDispatcher::handlePointOnShapeMode.
-        addConstraintButton(R.drawable.ic_point_on_shape, "Çakışık") {
+        addConstraintButton(R.drawable.ic_point_on_shape, getString(R.string.tool_coincident)) {
             setMode(20)
             setActiveConstraintButton(it)
         }
         // Kesişim: uygulanmış (mode 5)
-        addConstraintButton(R.drawable.ic_intersection, "Kesişim") {
+        addConstraintButton(R.drawable.ic_intersection, getString(R.string.tool_intersection)) {
             setMode(5)
             setActiveConstraintButton(it)
         }
         // Teğet kısıtlama (mode 11)
-        addConstraintButton(R.drawable.ic_tangent, "Teğet") {
+        addConstraintButton(R.drawable.ic_tangent, getString(R.string.tool_tangent)) {
             setMode(11)
             setActiveConstraintButton(it)
         }
         // Yatay kısıtlama (mode 7)
-        addConstraintButton(R.drawable.ic_horizontal, "Yatay") {
+        addConstraintButton(R.drawable.ic_horizontal, getString(R.string.tool_horizontal)) {
             setMode(7)
             setActiveConstraintButton(it)
         }
         // Dikey kısıtlama (mode 8)
-        addConstraintButton(R.drawable.ic_vertical, "Dikey") {
+        addConstraintButton(R.drawable.ic_vertical, getString(R.string.tool_vertical)) {
             setMode(8)
             setActiveConstraintButton(it)
         }
         // Paralel kısıtlama (mode 9)
-        addConstraintButton(R.drawable.ic_parallel, "Paralel") {
+        addConstraintButton(R.drawable.ic_parallel, getString(R.string.tool_parallel)) {
             setMode(9)
             setActiveConstraintButton(it)
         }
         // Eş Uzunluk kısıtlama (mode 10): iki çizgi → boylar; iki daire/yay → yarıçaplar;
         // çizgi + daire/yay kabul edilmez. Ayrı Eş Yarıçap düğmesi (mode 29) KALDIRILDI
         // (kullanıcı kararı 2026-11-12); mevcut Eş Yarıçap kısıtları listede görünmeye devam eder.
-        addConstraintButton(R.drawable.ic_equal_length, "Eş Uzunluk") {
+        addConstraintButton(R.drawable.ic_equal_length, getString(R.string.tool_equal_length)) {
             setMode(10)
             setActiveConstraintButton(it)
         }
         // Simetri (mode 32) — ÜÇ adım: nokta → nokta → eksen (bir çizgi ya da X/Y).
         // Aynala'dan farkı: kopya üretmez, CANLI bir kısıtlama kurar (biri
         // sürüklenince öteki aynada takip eder).
-        addConstraintButton(R.drawable.ic_symmetric, "Simetri") {
+        addConstraintButton(R.drawable.ic_symmetric, getString(R.string.tool_symmetric)) {
             setMode(32)
             setActiveConstraintButton(it)
         }
         // Sabit Nokta kısıtlama (mode 31) — bir grip'e (uç/merkez) dokun, X/Y dialogu
         // açılır (mevcut konumla önceden dolu), onaylanınca o koordinata kilitlenir
-        addConstraintButton(R.drawable.ic_fixed_point, "Sabit Nokta") {
+        addConstraintButton(R.drawable.ic_fixed_point, getString(R.string.tool_fixed_point)) {
             setMode(31)
             setActiveConstraintButton(it)
         }
         // Kısıtlama Sil (mode 18) — ekrandaki kısıtlama İKONUNA dokunmak o kısıtlamayı
         // kaldırır (şekli değil). Çakışıklık ikonuna dokunmak o noktadaki çakışıklığın
         // TAMAMINI çözer. Kırp gibi YAPIŞKAN bir mod: boş alana dokunmak moddan çıkarmaz.
-        addConstraintButton(R.drawable.ic_delete_constraint, "Kısıtlama Sil") {
+        addConstraintButton(R.drawable.ic_delete_constraint, getString(R.string.tool_delete_constraint)) {
             setMode(18)
             setActiveConstraintButton(it)
         }
@@ -572,7 +574,7 @@ class MainActivity : AppCompatActivity() {
         // queueEvent: setShowConstruction gizlenen şekillerin SEÇİMİNİ de temizliyor,
         // yani box->shapes'e yazıyor; GL thread'inde yapılmalı (toggleConstructionSelected
         // ile aynı gerekçe).
-        addConstraintButton(R.drawable.ic_show_construction, "Yardımcı Göster/Gizle", autoToast = false) {
+        addConstraintButton(R.drawable.ic_show_construction, getString(R.string.tool_show_construction), autoToast = false) {
             showConstruction = !showConstruction
             glSurfaceView.queueEvent {
                 nativeLib.setShowConstruction(showConstruction)
@@ -583,38 +585,38 @@ class MainActivity : AppCompatActivity() {
             else
                 ContextCompat.getColor(this, android.R.color.white)
             it.setColorFilter(color)
-            showToast(if (showConstruction) "Yardımcı geometri gösteriliyor" else "Yardımcı geometri gizlendi")
+            showToast(getString(if (showConstruction) R.string.toast_construction_shown else R.string.toast_construction_hidden))
         }.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
         // Snap toggle
-        addConstraintButton(R.drawable.ic_snap, "Snap", autoToast = false) {
+        addConstraintButton(R.drawable.ic_snap, getString(R.string.tool_snap), autoToast = false) {
             snapEnabled = !snapEnabled
             nativeLib.setSnapEnabled(snapEnabled)
             it.setColorFilter(
                 ContextCompat.getColor(this,
                     if (snapEnabled) R.color.purple_500 else android.R.color.white)
             )
-            showToast(if (snapEnabled) "Snap etkin" else "Snap devre dışı")
+            showToast(getString(if (snapEnabled) R.string.toast_snap_on else R.string.toast_snap_off))
         }
         // Izgara toggle — hem ekranda ızgara çizimi hem ızgaraya yapışma birlikte
         // açılır/kapanır (Snap butonuyla aynı tek-toggle deseni)
-        addConstraintButton(R.drawable.ic_grid, "Izgara", autoToast = false) {
+        addConstraintButton(R.drawable.ic_grid, getString(R.string.tool_grid), autoToast = false) {
             gridEnabled = !gridEnabled
             nativeLib.setGridEnabled(gridEnabled)
             it.setColorFilter(
                 ContextCompat.getColor(this,
                     if (gridEnabled) R.color.purple_500 else android.R.color.white)
             )
-            showToast(if (gridEnabled) "Izgara etkin" else "Izgara devre dışı")
+            showToast(getString(if (gridEnabled) R.string.toast_grid_on else R.string.toast_grid_off))
         }
         // Ortho toggle — çizim sırasında ikinci nokta yatay/dikeye (90°) kilitlenir
-        addConstraintButton(R.drawable.ic_ortho, "Ortho", autoToast = false) {
+        addConstraintButton(R.drawable.ic_ortho, getString(R.string.tool_ortho), autoToast = false) {
             orthoEnabled = !orthoEnabled
             nativeLib.setOrthoEnabled(orthoEnabled)
             it.setColorFilter(
                 ContextCompat.getColor(this,
                     if (orthoEnabled) R.color.purple_500 else android.R.color.white)
             )
-            showToast(if (orthoEnabled) "Ortho etkin" else "Ortho devre dışı")
+            showToast(getString(if (orthoEnabled) R.string.toast_ortho_on else R.string.toast_ortho_off))
         }
     }
 
@@ -652,29 +654,29 @@ class MainActivity : AppCompatActivity() {
         // Uzunluk/Mesafe (mode 12) — çizgi gövdesine dokununca o çizginin uzunluğu,
         // bir grip'e (nokta/uç/merkez) dokununca iki nokta (veya noktadan çizgiye
         // dik) mesafesi sabitlenir
-        addPanelButton(dimensionSelector, R.drawable.ic_distance, "Mesafe") {
+        addPanelButton(dimensionSelector, R.drawable.ic_distance, getString(R.string.tool_distance)) {
             setMode(12)
             setActiveDimensionButton(it)
         }
         // Yarıçap (mode 13) — Arc veya Ring
-        addPanelButton(dimensionSelector, R.drawable.ic_radius, "Yarıçap") {
+        addPanelButton(dimensionSelector, R.drawable.ic_radius, getString(R.string.tool_radius)) {
             setMode(13)
             setActiveDimensionButton(it)
         }
         // Yatay Mesafe (mode 14)
-        addPanelButton(dimensionSelector, R.drawable.ic_distance_h, "Yatay Mesafe") {
+        addPanelButton(dimensionSelector, R.drawable.ic_distance_h, getString(R.string.tool_distance_h)) {
             setMode(14)
             setActiveDimensionButton(it)
         }
         // Dikey Mesafe (mode 15)
-        addPanelButton(dimensionSelector, R.drawable.ic_distance_v, "Dikey Mesafe") {
+        addPanelButton(dimensionSelector, R.drawable.ic_distance_v, getString(R.string.tool_distance_v)) {
             setMode(15)
             setActiveDimensionButton(it)
         }
         // Açı (mode 16) — iki çizginin gövdesine dokununca aralarındaki açı, bir
         // çizginin gövdesine sonra bir eksene dokununca o eksene göre açısı, bir
         // Arc'ın gövdesine tek dokunuşta yayın kendi (start->end) açısı sabitlenir
-        addPanelButton(dimensionSelector, R.drawable.ic_angle, "Açı") {
+        addPanelButton(dimensionSelector, R.drawable.ic_angle, getString(R.string.tool_angle)) {
             setMode(16)
             setActiveDimensionButton(it)
         }
@@ -686,56 +688,58 @@ class MainActivity : AppCompatActivity() {
             // "Projeyi Sil" ve "Nasıl Kullanılır" BURADA DEĞİL (kullanıcı isteği
             // 2026-09-03): silme açılış ekranındaki proje kartından yapılıyor
             // (⋮ → Sil), rehber de açılış ekranındaki "?" düğmesinde.
-            listOf("Geri Al", "İleri Al", "Seçileni Sil", "Yardımcı Yap/Kapa", "Yeniden Hesapla",
-                   "Ekrana Sığdır",
-                   "Kaydet", "Farklı Kaydet", "DXF Dışa Aktar", "Aç", "Temizle", "Hata Bildir")
-                .forEach { popup.menu.add(it) }
+            // Öğeler kimlikle ayırt edilir (başlık dile göre değişir).
+            listOf(R.string.menu_undo, R.string.menu_redo, R.string.menu_delete_selected, R.string.menu_toggle_construction,
+                   R.string.menu_recalculate, R.string.menu_zoom_fit,
+                   R.string.menu_save, R.string.menu_save_as, R.string.menu_export_dxf, R.string.menu_open,
+                   R.string.menu_clear, R.string.menu_report_bug)
+                .forEach { popup.menu.add(0, it, 0, it) }
 
             popup.setOnMenuItemClickListener { item ->
-                when (item.title) {
-                    "Geri Al"      -> glSurfaceView.queueEvent { nativeLib.undoProject();    glSurfaceView.requestRender() }
-                    "İleri Al"     -> glSurfaceView.queueEvent { nativeLib.redoProject();    glSurfaceView.requestRender() }
-                    "Seçileni Sil" -> glSurfaceView.queueEvent { nativeLib.deleteSelected(); glSurfaceView.requestRender() }
+                when (item.itemId) {
+                    R.string.menu_undo      -> glSurfaceView.queueEvent { nativeLib.undoProject();    glSurfaceView.requestRender() }
+                    R.string.menu_redo      -> glSurfaceView.queueEvent { nativeLib.redoProject();    glSurfaceView.requestRender() }
+                    R.string.menu_delete_selected -> glSurfaceView.queueEvent { nativeLib.deleteSelected(); glSurfaceView.requestRender() }
                     // Seçili şekil(ler)i normal/yardımcı (construction, FreeCAD'deki gibi
                     // mavi) arasında TERS ÇEVİRİR — kısıtlama/çözücü davranışını etkilemez,
                     // sadece render rengini değiştirir (bkz. Shape::isConstruction).
-                    "Yardımcı Yap/Kapa" -> glSurfaceView.queueEvent {
+                    R.string.menu_toggle_construction -> glSurfaceView.queueEvent {
                         nativeLib.toggleConstructionSelected(); glSurfaceView.requestRender()
                     }
                     // Sahnedeki tüm kısıtlamaları yeniden çözer. Sürükleme sırasında
                     // her kare TEK bir çözücü çağrısı koştuğu için büyük/bağlı
                     // eskizlerde küçük artıklar birikebiliyor; bu komut onları tek
                     // seferde temizler (kullanıcı isteği, 2026-09-01).
-                    "Yeniden Hesapla" -> glSurfaceView.queueEvent {
+                    R.string.menu_recalculate -> glSurfaceView.queueEvent {
                         nativeLib.recalculateAll()
                         glSurfaceView.requestRender()
-                        runOnUiThread { showToast("Yeniden hesaplandı") }
+                        runOnUiThread { showToast(getString(R.string.toast_recalculated)) }
                     }
                     // Kamerayı çizimin tamamını gösterecek biçimde konumlandırır.
                     // Dosya açılırken zaten otomatik yapılıyor (bkz. native-lib
                     // onDrawFrame); bu komut kullanıcı kaydırıp yakınlaştırdıktan
                     // sonra tek dokunuşla geri dönebilsin diye var.
-                    "Ekrana Sığdır" -> glSurfaceView.queueEvent {
+                    R.string.menu_zoom_fit -> glSurfaceView.queueEvent {
                         nativeLib.zoomToFit()
                         glSurfaceView.requestRender()
                     }
-                    "Kaydet" -> {
+                    R.string.menu_save -> {
                         val uri = pm.currentProjectUri
                         if (uri != null) {
-                            if (pm.saveToUri(uri)) showToast("Kaydedildi")
+                            if (pm.saveToUri(uri)) showToast(getString(R.string.toast_saved))
                         } else {
-                            saveFileLauncher.launch("cizim.json")
+                            saveFileLauncher.launch(getString(R.string.default_file_name) + ".json")
                         }
                     }
-                    "Farklı Kaydet" -> saveFileLauncher.launch(
-                        pm.getUriDisplayName(pm.currentProjectUri) ?: "cizim.json"
+                    R.string.menu_save_as -> saveFileLauncher.launch(
+                        pm.getUriDisplayName(pm.currentProjectUri) ?: (getString(R.string.default_file_name) + ".json")
                     )
-                    "DXF Dışa Aktar" -> exportDxfLauncher.launch(
-                        (pm.getUriDisplayName(pm.currentProjectUri)?.substringBeforeLast('.') ?: "cizim") + ".dxf"
+                    R.string.menu_export_dxf -> exportDxfLauncher.launch(
+                        (pm.getUriDisplayName(pm.currentProjectUri)?.substringBeforeLast('.') ?: getString(R.string.default_file_name)) + ".dxf"
                     )
-                    "Aç"          -> openFileLauncher.launch(arrayOf("application/json", "*/*"))
-                    "Temizle" -> onClearRequested()
-                    "Hata Bildir" -> BugReport.showReportDialog(this, nativeLib::saveProject, nativeLib::markRecording)
+                    R.string.menu_open      -> openFileLauncher.launch(arrayOf("application/json", "*/*"))
+                    R.string.menu_clear -> onClearRequested()
+                    R.string.menu_report_bug -> BugReport.showReportDialog(this, nativeLib::saveProject, nativeLib::markRecording)
                 }
                 true
             }
@@ -1020,18 +1024,18 @@ class MainActivity : AppCompatActivity() {
         val shownAngle = String.format(Locale.ROOT, "%.3f", defaultAngle)
         val angleInput = SketchDialogs.styleEditText(EditText(ctx).apply {
             acceptDecimalInput(signed = false)
-            hint = "Açı (°)"
+            hint = getString(R.string.rotate_angle_hint)
             setText(shownAngle)
             selectAll()
         })
         val countInput = SketchDialogs.styleEditText(EditText(ctx).apply {
             keyListener = DigitsKeyListener.getInstance("0123456789")
             setRawInputType(InputType.TYPE_CLASS_NUMBER)
-            hint = "Toplam adet"
+            hint = getString(R.string.rotate_count_hint)
             setText("2")
         })
         val fullCircle = SketchDialogs.styleCheckBox(android.widget.CheckBox(ctx).apply {
-            text = "Tam tur: eşit aralık (360° / adet)"
+            text = getString(R.string.rotate_full_circle)
             setOnCheckedChangeListener { _, checked -> angleInput.isEnabled = !checked }
         })
         fun label(t: String) = SketchDialogs.label(ctx, t, muted = true)
@@ -1039,16 +1043,16 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             val pad = (16 * density).toInt()
             setPadding(pad, pad / 2, pad, 0)
-            addView(label("Açı (°, saat yönünün tersine) — art arda iki kopya arası"))
+            addView(label(getString(R.string.rotate_angle_label)))
             addView(angleInput)
-            addView(label("Toplam adet (orijinal dahil)"))
+            addView(label(getString(R.string.rotate_count_label)))
             addView(countInput)
             addView(fullCircle)
         }
         builder
-            .setTitle(nativeLib.getPendingDimensionTitle().ifEmpty { "Döndür" })
+            .setTitle(nativeLib.getPendingDimensionTitle().ifEmpty { getString(R.string.tool_rotate) })
             .setView(content)
-            .setPositiveButton("Uygula") { _, _ ->
+            .setPositiveButton(R.string.action_apply) { _, _ ->
                 val angle = angleInput.valueOrExact(shownAngle, defaultAngle)
                 val count = countInput.text.toString().toIntOrNull()
                 val angleOk = fullCircle.isChecked || (angle != null && angle > 0.0)
@@ -1057,11 +1061,11 @@ class MainActivity : AppCompatActivity() {
                     afterValueDialogApplied()
                 } else {
                     nativeLib.cancelDimensionRequest()
-                    showToast(if (count == null || count < 2) "Adet en az 2 olmalı" else "Geçersiz açı",
+                    showToast(getString(if (count == null || count < 2) R.string.rotate_min_count else R.string.invalid_angle),
                               quick = false)
                 }
             }
-            .setNegativeButton("İptal") { _, _ -> nativeLib.cancelDimensionRequest() }
+            .setNegativeButton(R.string.action_cancel) { _, _ -> nativeLib.cancelDimensionRequest() }
             .setOnCancelListener { nativeLib.cancelDimensionRequest() }
             .showWithKeyboard(listOf(angleInput, countInput))
     }
@@ -1082,12 +1086,12 @@ class MainActivity : AppCompatActivity() {
         // Başlık NEYİN değerinin girildiğini söyler ("Uzunluk", "Yatay mesafe", "Pah
         // mesafesi"…); ilgili şekiller native tarafta dialog açıkken vurgulanır
         // (2026-11-06 — aynı değerli iki ölçü "Değer Gir" başlığıyla ayırt edilemiyordu).
-        val title = nativeLib.getPendingDimensionTitle().ifEmpty { "Değer Gir" }
+        val title = nativeLib.getPendingDimensionTitle().ifEmpty { getString(R.string.enter_value) }
         // Ölçekle: varsayılan bağlı profili YERİNDE ölçekler (ölçülerle birlikte);
         // işaretlenirse eski davranış — dokunulan şeklin bağımsız kopyası.
         val isScale = nativeLib.isPendingScaleRequest()
         val copyBox = if (isScale) SketchDialogs.styleCheckBox(android.widget.CheckBox(ctx).apply {
-            text = "Kopya oluştur (yalnızca dokunulan şekil)"
+            text = getString(R.string.scale_make_copy)
         }) else null
         // Alan her durumda iç boşluklu bir kapta (eskiden tek alan kenara yapışıktı); yalnız görünüm.
         val content: View = LinearLayout(ctx).apply {
@@ -1100,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
         builder
             .setTitle(title)
             .setView(content)
-            .setPositiveButton("Uygula") { _, _ ->
+            .setPositiveButton(R.string.action_apply) { _, _ ->
                 // Türkçe (ve diğer virgül-ondalıklı) klavyelerde TYPE_NUMBER_FLAG_DECIMAL
                 // ondalık tuşu "," basıyor ama toDoubleOrNull yalnızca "." kabul ediyor —
                 // kullanıcı "10,5" yazınca sessizce geçersiz sayılıyordu.
@@ -1126,10 +1130,10 @@ class MainActivity : AppCompatActivity() {
                     if (currentMode !in STICKY_MODES) exitToSelectMode(notify = false)
                 } else {
                     nativeLib.cancelDimensionRequest()
-                    showToast("Geçersiz değer", quick = false)
+                    showToast(getString(R.string.invalid_value), quick = false)
                 }
             }
-            .setNegativeButton("İptal") { _, _ -> nativeLib.cancelDimensionRequest() }
+            .setNegativeButton(R.string.action_cancel) { _, _ -> nativeLib.cancelDimensionRequest() }
             .setOnCancelListener { nativeLib.cancelDimensionRequest() }
             .showWithKeyboard(listOf(input))
     }
@@ -1173,9 +1177,9 @@ class MainActivity : AppCompatActivity() {
             addView(inputY)
         }
         builder
-            .setTitle(if (which.isEmpty()) "Sabit Nokta (X, Y)" else "Sabit Nokta: $which")
+            .setTitle(if (which.isEmpty()) getString(R.string.fixed_point_title) else getString(R.string.fixed_point_title_with, which))
             .setView(layout)
-            .setPositiveButton("Uygula") { _, _ ->
+            .setPositiveButton(R.string.action_apply) { _, _ ->
                 // Türkçe klavyede ondalık tuşu "," basıyor, toDoubleOrNull yalnızca "."
                 // kabul ediyor (bkz. showDimensionValueDialog'daki aynı düzeltme).
                 val x = inputX.valueOrExact(shownX, defaultX)
@@ -1191,10 +1195,10 @@ class MainActivity : AppCompatActivity() {
                     if (currentMode !in STICKY_MODES) exitToSelectMode(notify = false)
                 } else {
                     nativeLib.cancelFixedPointRequest()
-                    showToast("Geçersiz değer", quick = false)
+                    showToast(getString(R.string.invalid_value), quick = false)
                 }
             }
-            .setNegativeButton("İptal") { _, _ -> nativeLib.cancelFixedPointRequest() }
+            .setNegativeButton(R.string.action_cancel) { _, _ -> nativeLib.cancelFixedPointRequest() }
             .setOnCancelListener { nativeLib.cancelFixedPointRequest() }
             .showWithKeyboard(listOf(inputX, inputY))
     }
@@ -1254,7 +1258,7 @@ class MainActivity : AppCompatActivity() {
     // onPause'u kendi toast'ını iptal ediyor.)
     private fun leaveAfterFailedOpen() {
         pm.draftWritable = false
-        Toast.makeText(applicationContext, "Proje açılamadı: dosya geçersiz", Toast.LENGTH_LONG).show()
+        Toast.makeText(applicationContext, R.string.toast_open_failed_invalid, Toast.LENGTH_LONG).show()
         finish()
     }
 
@@ -1279,9 +1283,9 @@ class MainActivity : AppCompatActivity() {
                     if (pm.loadAutosave()) runOnUiThread {
                         pm.currentProjectUri = null
                         pm.draftWritable = true
-                        showToast("Kaydedilmemiş çizim açıldı")
+                        showToast(getString(R.string.toast_draft_opened))
                     } else runOnUiThread {
-                        showToast("Kaydedilmemiş çizim açılamadı", quick = false)
+                        showToast(getString(R.string.toast_draft_open_failed), quick = false)
                     }
                     glSurfaceView.requestRender()
                 }
@@ -1294,7 +1298,7 @@ class MainActivity : AppCompatActivity() {
         glSurfaceView.queueEvent { nativeLib.clearProject(); glSurfaceView.requestRender() }
         pm.currentProjectUri = null
         pm.draftWritable = true
-        showToast("Çizim Temizlendi")
+        showToast(getString(R.string.toast_cleared))
     }
 
     // Süreç arka planda öldürülüp kullanıcı geri döndüğünde: onPause en son hali
@@ -1362,7 +1366,7 @@ class MainActivity : AppCompatActivity() {
         setMode(3)
         hidePanels()
         clearActiveButton()
-        if (notify) showToast("Seç")
+        if (notify) showToast(getString(R.string.toast_select))
     }
 
     // ── Kısıtlama Listesi paneli ────────────────────────────────────────────
@@ -1486,7 +1490,7 @@ class MainActivity : AppCompatActivity() {
                 setImageResource(R.drawable.ic_show_constraints)
                 setColorFilter(if (row.hidden) dim else purple)
                 background = null
-                contentDescription = "Göster/Gizle"
+                contentDescription = getString(R.string.show_hide)
                 setPadding(dp(9), dp(9), dp(9), dp(9))
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                 setOnClickListener {
@@ -1501,7 +1505,7 @@ class MainActivity : AppCompatActivity() {
                 setImageResource(R.drawable.ic_delete)
                 setColorFilter(white)
                 background = null
-                contentDescription = "Sil"
+                contentDescription = getString(R.string.action_delete)
                 setPadding(dp(9), dp(9), dp(9), dp(9))
                 // İki buton ARASINDA belirgin bir boşluk: bunlar YAN YANA duran ama
                 // biri geri alınabilir (gizle), öteki yıkıcı (sil) iki eylem —
@@ -1516,7 +1520,7 @@ class MainActivity : AppCompatActivity() {
                         glSurfaceView.requestRender()
                         runOnUiThread {
                             rebuildConstraintList()
-                            if (!ok) showToast("Kısıtlama silinemedi")
+                            if (!ok) showToast(getString(R.string.toast_constraint_delete_failed))
                         }
                     }
                 }

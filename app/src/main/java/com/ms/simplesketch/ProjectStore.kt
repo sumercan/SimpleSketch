@@ -265,20 +265,21 @@ object ProjectStore {
     fun formatMeta(context: Context, info: ProjectInfo): String {
         if (!info.exists) return context.getString(R.string.file_missing)
         val parts = mutableListOf<String>()
-        if (info.size >= 0) parts += formatSize(info.size)
-        if (info.lastModified > 0) parts += formatDate(info.lastModified)
+        if (info.size >= 0) parts += formatSize(context, info.size)
+        if (info.lastModified > 0) parts += formatDate(context, info.lastModified)
         return parts.joinToString("  ·  ")
     }
 
-    fun formatDate(millis: Long): String = DATE_FORMAT.format(Date(millis))
+    // Tarih ve boyut ARAYÜZ DİLİNİN biçimiyle (ay adı, ondalık ayırıcı): uygulama içi dil seçimi
+    // sistem dilinden farklı olabilir, o yüzden Locale.getDefault() değil etkinliğin yapılandırması.
+    private fun uiLocale(context: Context): Locale = context.resources.configuration.locales[0]
 
-    private val TR: Locale = Locale.forLanguageTag("tr")
+    fun formatDate(context: Context, millis: Long): String =
+        SimpleDateFormat("d MMM yyyy  HH:mm", uiLocale(context)).format(Date(millis))
 
-    private val DATE_FORMAT = SimpleDateFormat("d MMM yyyy  HH:mm", TR)
-
-    private fun formatSize(bytes: Long): String = when {
+    private fun formatSize(context: Context, bytes: Long): String = when {
         bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format(TR, "%.1f KB", bytes / 1024.0)
-        else -> String.format(TR, "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes < 1024 * 1024 -> String.format(uiLocale(context), "%.1f KB", bytes / 1024.0)
+        else -> String.format(uiLocale(context), "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 }

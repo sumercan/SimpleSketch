@@ -9,6 +9,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SimpleSketch">
@@ -27,6 +28,17 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:theme="@style/Theme.SimpleSketch.NoActionBar"/>
+
+        <!-- Uygulama içi dil seçimi (AppCompatDelegate.setApplicationLocales) Android 12 ve altında
+             kendiliğinden saklansın; 13+ sistem saklar. -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
 
         <!-- Hata raporu zip'ini paylaşım menüsüne vermek için (BugReport.kt; yalnız cache/bugreport/). -->
         <provider

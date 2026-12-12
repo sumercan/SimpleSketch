@@ -24,6 +24,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include "../utils/Lang.h"
 
 #define WORLD_SIZE 200.0f
 
@@ -647,31 +648,31 @@ double GLESRenderer::getPendingDimensionDefaultValue() {
 
 std::string GLESRenderer::getPendingDimensionTitle() {
     SceneLock lock(sceneMutex());
-    if (dimensionApplyIsFillet)  return "Yuvarlatma yarıçapı";
-    if (dimensionApplyIsChamfer) return "Pah mesafesi";
-    if (dimensionApplyIsOffset)  return "Öteleme mesafesi";
+    if (dimensionApplyIsFillet)  return TR("Yuvarlatma yarıçapı", "Fillet radius");
+    if (dimensionApplyIsChamfer) return TR("Pah mesafesi", "Chamfer distance");
+    if (dimensionApplyIsOffset)  return TR("Öteleme mesafesi", "Offset distance");
     if (dimensionApplyIsArray) {
         const int parts = ArrayTool::profilePartCount(box, arrayApplyShape);
-        if (parts > 1) return "Dizi: toplam adet (" + std::to_string(parts) + " parçalı profil)";
-        return "Dizi: toplam adet";
+        if (parts > 1) return std::string(TR("Dizi: toplam adet (", "Array: total count (")) + std::to_string(parts) + TR(" parçalı profil)", "-part profile)");
+        return TR("Dizi: toplam adet", "Array: total count");
     }
     if (dimensionApplyIsRotate) {
         const int parts = ArrayTool::profilePartCount(box, rotateApplyShape);
-        if (parts > 1) return "Döndür (" + std::to_string(parts) + " parçalı profil)";
-        return "Döndür";
+        if (parts > 1) return std::string(TR("Döndür (", "Rotate (")) + std::to_string(parts) + TR(" parçalı profil)", "-part profile)");
+        return TR("Döndür", "Rotate");
     }
-    if (dimensionApplyIsScale)   return "Ölçek katsayısı";
+    if (dimensionApplyIsScale)   return TR("Ölçek katsayısı", "Scale factor");
     switch (dimensionApplyType) {
-        case GC_LENGTH:          return dimensionApplyIsChamferEdgeDim ? "Pah mesafesi" : "Uzunluk";
+        case GC_LENGTH:          return dimensionApplyIsChamferEdgeDim ? TR("Pah mesafesi", "Chamfer distance") : TR("Uzunluk", "Length");
         case GC_RADIUS:
-            if (dimensionApplyGripA == RX_POINT) return "Elips yatay yarı ekseni (Rx)";
-            if (dimensionApplyGripA == RY_POINT) return "Elips dikey yarı ekseni (Ry)";
-            return "Yarıçap";
-        case GC_ANGLE:           return "Açı (°)";
-        case GC_DISTANCE_H:      return "Yatay mesafe";
-        case GC_DISTANCE_V:      return "Dikey mesafe";
-        case GC_DISTANCE_DIRECT: return "Mesafe";
-        default:                 return "Değer";
+            if (dimensionApplyGripA == RX_POINT) return TR("Elips yatay yarı ekseni (Rx)", "Ellipse horizontal semi-axis (Rx)");
+            if (dimensionApplyGripA == RY_POINT) return TR("Elips dikey yarı ekseni (Ry)", "Ellipse vertical semi-axis (Ry)");
+            return TR("Yarıçap", "Radius");
+        case GC_ANGLE:           return TR("Açı (°)", "Angle (°)");
+        case GC_DISTANCE_H:      return TR("Yatay mesafe", "Horizontal distance");
+        case GC_DISTANCE_V:      return TR("Dikey mesafe", "Vertical distance");
+        case GC_DISTANCE_DIRECT: return TR("Mesafe", "Distance");
+        default:                 return TR("Değer", "Value");
     }
 }
 
@@ -1237,7 +1238,7 @@ void GLESRenderer::render() {
             // Çözücü çelişkisi DIŞINDAKİ redler (geçersiz seçim/değer) hiçbir mesaj
             // bırakmıyordu: ekranda hiçbir şey değişmiyor, kullanıcı kısıtlamanın
             // eklendiğini sanıyordu (2026-08-21: "kabul ediliyor ama ölçü görünmüyor").
-            box->reportConstraintConflict("Bu kısıtlama bu şekle uygulanamıyor.");
+            box->reportConstraintConflict(TR("Bu kısıtlama bu şekle uygulanamıyor.", "This constraint cannot be applied to this shape."));
         }
     }
     if (pendingPairA && pendingPairB) {
@@ -1256,7 +1257,7 @@ void GLESRenderer::render() {
             // Çözücü çelişkisi DIŞINDAKİ redler (geçersiz seçim/değer) hiçbir mesaj
             // bırakmıyordu: ekranda hiçbir şey değişmiyor, kullanıcı kısıtlamanın
             // eklendiğini sanıyordu (2026-08-21: "kabul ediliyor ama ölçü görünmüyor").
-            box->reportConstraintConflict("Bu kısıtlama bu şekil çiftine uygulanamıyor.");
+            box->reportConstraintConflict(TR("Bu kısıtlama bu şekil çiftine uygulanamıyor.", "This constraint cannot be applied to this pair of shapes."));
         }
     }
     // Simetri: iki grip + eksen hazır → kısıtlamayı kur (dialog yok).
@@ -1272,7 +1273,7 @@ void GLESRenderer::render() {
             box->reloadGPU();
             box->pushState();
         } else if (!box->hasPendingConstraintWarning()) {
-            box->reportConstraintConflict("Bu iki nokta bu eksene göre simetrik yapılamıyor.");
+            box->reportConstraintConflict(TR("Bu iki nokta bu eksene göre simetrik yapılamıyor.", "These two points cannot be made symmetric about this axis."));
         }
     }
     if (pendingCoincidentSlave) {
@@ -1517,7 +1518,7 @@ void GLESRenderer::render() {
             // Çözücü çelişkisi DIŞINDAKİ redler (geçersiz seçim/değer) hiçbir mesaj
             // bırakmıyordu: ekranda hiçbir şey değişmiyor, kullanıcı kısıtlamanın
             // eklendiğini sanıyordu (2026-08-21: "kabul ediliyor ama ölçü görünmüyor").
-            box->reportConstraintConflict("Bu ölçü bu seçime uygulanamıyor.");
+            box->reportConstraintConflict(TR("Bu ölçü bu seçime uygulanamıyor.", "This dimension cannot be applied to this selection."));
         }
         dimensionValueReady  = false;
         dimensionApplyShapeA = nullptr;
@@ -1544,7 +1545,7 @@ void GLESRenderer::render() {
             box->reloadGPU();
             box->pushState();
         } else if (!box->hasPendingConstraintWarning()) {
-            box->reportConstraintConflict("Bu nokta bu koordinata sabitlenemiyor.");
+            box->reportConstraintConflict(TR("Bu nokta bu koordinata sabitlenemiyor.", "This point cannot be fixed at this coordinate."));
         }
         fixedPointValueReady = false;
         fixedPointApplyShape = nullptr;

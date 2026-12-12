@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uygulamanın dilleri: Android 13+ sistem ayarlarındaki "Uygulama dili" listesi bunu okur.
+     Varsayılan kaynaklar (values/) İngilizce, values-tr/ Türkçe. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="tr" />
+</locale-config>

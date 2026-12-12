@@ -12,6 +12,23 @@ Amaç **CNC düzeyinde hassasiyettir**: tüm geometri `double` olarak saklanır 
 çözülür, girilen ölçüler yazıldığı gibi korunur, hedef doğruluk 0,001 mm'dir.
 DXF dosyasına giden yolda hiçbir değer yuvarlanmaz.
 
+> **Diller:** Türkçe ve İngilizce. Uygulama sistem dilini izler (Türkçe
+> cihazda Türkçe, öbürlerinde İngilizce); açılış ekranındaki küre düğmesiyle
+> elle de seçilebilir.
+
+## Ekran görüntüleri
+
+<p>
+  <img src="docs/screenshots/part-rocker-arm.png" width="200" alt="Kulis kolu: teğet yaylar ve ölçülerle tam kısıtlı parça (yeşil)">
+  <img src="docs/screenshots/constraint-list.png" width="200" alt="Kısıt listesi paneli">
+  <img src="docs/screenshots/polar-array-flange.png" width="200" alt="7 delikli dairesel dizili flanş">
+  <img src="docs/screenshots/spur-gear.png" width="200" alt="Düz dişli profili">
+</p>
+
+Soldan sağa: tam kısıtlı bir parça (yeşil = tam kısıtlı), kısıt listesi,
+7 delikli dairesel dizili bir flanş ve düz dişli profili (yardımcı çizgiler
+gizli). Görüntüler İngilizce arayüzle alındı.
+
 ## Özellikler
 
 - **Çizim araçları:** çizgi, çoklu çizgi, dikdörtgen, çokgen, yay, daire, elips, nokta.
@@ -95,6 +112,10 @@ mekanizması ve ötekiler. Her biri bağımsız bir analitik çözümle karşıl
 - `tools/metamorphic.sh`: her oturumu aynalanmış ve döndürülmüş kopyalarıyla karşılaştırır.
 - `tools/coverage.sh`: kapsam raporu.
 - `tools/dxf_verify.py`: harici okuyucuyla DXF denetimi.
+- `tools/strings_table.py`: arayüz metinlerinin tek kaynağı (İngilizce + Türkçe);
+  `res/values/strings.xml` ve `res/values-tr/strings.xml` dosyalarını üretir.
+  C++ çekirdeğinden gelen iletiler yerinde `TR("Türkçe", "English")` olarak
+  yazılır (`app/src/main/cpp/utils/Lang.h`).
 
 ## Lisans
 

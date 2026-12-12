@@ -16,6 +16,7 @@
 #ifdef SS_DRAGSTATS
 #include <chrono>
 #endif
+#include "../../utils/Lang.h"
 
 bool ConstraintSolver::isCircleLike(Shape* s) {
     double cx, cy, r;
@@ -1297,8 +1298,10 @@ static void settleLineArcJointSides(ShapeBox* box, const std::vector<Shape*>& co
     recordLineArcJointSides(cands, span);
 }
 
-static const char* kNearTangentGapMsg =
-    "Bir çizgi ile yay köşede birleşemiyor: çizgi yayın çemberine değmiyor. Ölçülerden birini değiştirin.";
+static const char* nearTangentGapMsg() {
+    return TR("Bir çizgi ile yay köşede birleşemiyor: çizgi yayın çemberine değmiyor. Ölçülerden birini değiştirin.",
+              "A line and an arc cannot meet at the corner: the line does not touch the arc's circle. Change one of the dimensions.");
+}
 
 // Teğete yakın eklemleri GEÇİCİ olarak teğet eklem gibi çöz (kullanıcı kararı 2026-11-11: "köşeyi teğet
 // eklem gibi ele alıp çöz; gerçekten çözümsüzse uyar"). Ölçüldü: yalnız eklemi analitik kesişime taşımak
@@ -1581,9 +1584,11 @@ bool ConstraintSolver::solveAndCommitOrReject(ShapeBox* box, Shape* anchor,
     }
     if (collapsed) {
         restoreSubgraph(subShapes, geomBefore);
-        box->reportConstraintConflict(
+        box->reportConstraintConflict(TR(
             "Bu kısıtlama bir daireyi/yayı yok ederdi (yarıçap sıfıra iner) ve uygulanmadı. "
-            "Kısıtlamalardan birini kaldırın ya da yarıçapa ölçü verin.");
+            "Kısıtlamalardan birini kaldırın ya da yarıçapa ölçü verin.",
+            "This constraint would collapse a circle/arc (radius would go to zero) and was not applied. "
+            "Remove one of the constraints or give the radius a dimension."));
         return false;
     }
     // DONMASIZ CİLALAMA (2026-11-26, rastgele senaryo [SINIR] kaydet/yükle; docs/history/h6). Donuk deneme (ilk seçilen
@@ -1692,9 +1697,12 @@ static void warnIfInconsistent(ShapeBox* box, double residualNorm, double span) 
     if (residualNorm <= limit) return;
     char buf[256];
     snprintf(buf, sizeof buf,
-             "Kısıtlamalar tam olarak sağlanamıyor: en iyi çözümde %.4f birimlik toplam "
-             "sapma kalıyor. Eskiz aşırı kısıtlı olabilir — çelişen ölçü ya da "
-             "kısıtlamalardan birini kaldırın.",
+             TR("Kısıtlamalar tam olarak sağlanamıyor: en iyi çözümde %.4f birimlik toplam "
+                "sapma kalıyor. Eskiz aşırı kısıtlı olabilir — çelişen ölçü ya da "
+                "kısıtlamalardan birini kaldırın.",
+                "The constraints cannot be fully satisfied: the best solution leaves a total "
+                "deviation of %.4f units. The sketch may be over-constrained — remove the conflicting "
+                "dimension or one of the constraints."),
              residualNorm);
     box->reportConstraintConflict(buf);
 }
@@ -2115,7 +2123,8 @@ void ConstraintSolver::enforceConstraints(ShapeBox* box, Shape* movedShape, Shap
         rigidShiftUnreachedBodyDrag(box, movedShape, draggedPart, wantX, wantY, wantValid);
         return;
     }
-    box->reportConstraintConflict("Kısıtlamalar birbiriyle çelişiyor. Kısıtlamalardan birini kaldırın.");
+    box->reportConstraintConflict(TR("Kısıtlamalar birbiriyle çelişiyor. Kısıtlamalardan birini kaldırın.",
+                                       "The constraints conflict with each other. Remove one of the constraints."));
 }
 
 void ConstraintSolver::settleAfterDimensionChange(ShapeBox* box) {
@@ -2353,7 +2362,7 @@ double ConstraintSolver::recalculateAll(ShapeBox* box) {
         // verdi: tohum 11 adım 26, 3.3e-4). best (uyarı kararı) değişmez — bkz. solveAndCommitOrReject'teki not.
         if (best > kPolishRatio * (span > 0.0 ? span : 1.0)) gaussNewtonPolish(box, seed, false, span);
         warnIfInconsistent(box, best, span);
-        if (nearTangentGap > 0.0) box->reportConstraintConflict(kNearTangentGapMsg);
+        if (nearTangentGap > 0.0) box->reportConstraintConflict(nearTangentGapMsg());
         worst = std::max(worst, best);
     }
     updateFullyConstrainedFlags(box);
@@ -2524,7 +2533,8 @@ bool ConstraintSolver::enforceConstraintsStrict(ShapeBox* box, Shape* movedShape
     restoreSubgraph(frameSub, frameSnap);
     SS_STRICT(DragSolver::stats().strictRestored++; if (r == DragSolver::Result::Conflict) DragSolver::stats().strictConflictWarn++);
     if (r == DragSolver::Result::Conflict)
-        box->reportConstraintConflict("Kısıtlamalar birbiriyle çelişiyor. Kısıtlamalardan birini kaldırın.");
+        box->reportConstraintConflict(TR("Kısıtlamalar birbiriyle çelişiyor. Kısıtlamalardan birini kaldırın.",
+                                       "The constraints conflict with each other. Remove one of the constraints."));
     return false;
 }
 

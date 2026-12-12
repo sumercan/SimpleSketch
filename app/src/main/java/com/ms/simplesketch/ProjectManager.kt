@@ -36,12 +36,12 @@ class ProjectManager(private val context: Context, private val nativeLib: Native
         try {
             val data = nativeLib.saveProject()
             val out = context.contentResolver.openOutputStream(uri, "wt")
-                ?: throw java.io.IOException("dosya açılamadı")
+                ?: throw java.io.IOException("openOutputStream: null")
             out.use { it.write(data.toByteArray()) }
             nativeLib.markPersisted(data)
             return true
         } catch (e: Exception) {
-            if (!quiet) Toast.makeText(context, "Kaydetme Hatası: ${e.message}", Toast.LENGTH_SHORT).show()
+            if (!quiet) Toast.makeText(context, context.getString(R.string.toast_save_error, e.message ?: ""), Toast.LENGTH_SHORT).show()
             return false
         }
     }

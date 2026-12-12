@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include "../utils/Lang.h"
 
 // Kopyayı orijinale CANLI bağlar: her grip çifti eksene göre GC_SYMMETRIC.
 // Kullanıcı kararı (2026-11-05, 19" rack paneli turu): *"Dizi/Aynala kopyalarının
@@ -169,7 +170,7 @@ static bool buildReflect(ShapeBox* box, Shape* axisLine, CoincidentMasterCategor
         dx = al->x2 - al->x1; dy = al->y2 - al->y1;
         double len = std::sqrt(dx * dx + dy * dy);
         if (len < 1e-6) {
-            box->reportConstraintConflict("Yansıtma ekseni geçerli değil (sıfır uzunluklu çizgi).");
+            box->reportConstraintConflict(TR("Yansıtma ekseni geçerli değil (sıfır uzunluklu çizgi).", "The mirror axis is not valid (zero-length line)."));
             return false;
         }
         dx /= len; dy /= len;
@@ -178,7 +179,7 @@ static bool buildReflect(ShapeBox* box, Shape* axisLine, CoincidentMasterCategor
     } else if (axisRef == CMC_AXIS_Y) {
         dx = 0.0; dy = 1.0;
     } else {
-        box->reportConstraintConflict("Yansıtma ekseni seçilmedi.");
+        box->reportConstraintConflict(TR("Yansıtma ekseni seçilmedi.", "No mirror axis selected."));
         return false;
     }
 
@@ -195,7 +196,7 @@ static bool buildReflect(ShapeBox* box, Shape* axisLine, CoincidentMasterCategor
 bool MirrorTool::mirrorAt(ShapeBox* box, Shape* target, Shape* axisLine, CoincidentMasterCategory axisRef) {
     if (!box || !target) return false;
     if (target == axisLine) {
-        box->reportConstraintConflict("Bir şekil kendi ekseninde yansıtılamaz.");
+        box->reportConstraintConflict(TR("Bir şekil kendi ekseninde yansıtılamaz.", "A shape cannot be mirrored about itself."));
         return false;
     }
     std::function<void(double, double, double&, double&)> reflect;
@@ -211,7 +212,7 @@ bool MirrorTool::mirrorAt(ShapeBox* box, Shape* target, Shape* axisLine, Coincid
 bool MirrorTool::mirrorProfileAt(ShapeBox* box, Shape* target, Shape* axisLine, CoincidentMasterCategory axisRef) {
     if (!box || !target) return false;
     if (target == axisLine) {
-        box->reportConstraintConflict("Bir şekil kendi ekseninde yansıtılamaz.");
+        box->reportConstraintConflict(TR("Bir şekil kendi ekseninde yansıtılamaz.", "A shape cannot be mirrored about itself."));
         return false;
     }
     std::function<void(double, double, double&, double&)> reflect;
@@ -271,7 +272,7 @@ bool MirrorTool::mirrorOne(ShapeBox* box, Shape* target, Shape* axisLine, Coinci
         if (!box->create_ring(ncx, ncy, ring->radius, ring->thickness, ring->segments,
                               ring->r, ring->g, ring->b)) return false;
     } else {
-        box->reportConstraintConflict("Yansıtma yalnızca nokta, çizgi, yay ve halka için yapılabilir.");
+        box->reportConstraintConflict(TR("Yansıtma yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Mirror works only on points, lines, arcs and circles."));
         return false;
     }
 
@@ -294,7 +295,7 @@ bool MirrorTool::mirrorOne(ShapeBox* box, Shape* target, Shape* axisLine, Coinci
         box->geometricConstraints = beforeLink;
         discardShape(box, copy);
         box->reportConstraintConflict(
-            "Ayna kopyası orijinale bağlanamadı (kısıtlamalarla çelişiyor); kopya oluşturulmadı.");
+            TR("Ayna kopyası orijinale bağlanamadı (kısıtlamalarla çelişiyor); kopya oluşturulmadı.", "The mirror copy could not be attached to the original (conflicts with constraints); no copy was created."));
         return false;
     }
     return true;

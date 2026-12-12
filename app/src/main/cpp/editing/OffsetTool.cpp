@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "../utils/Lang.h"
 
 // ── ZİNCİR ÖTELEME (2026-11-07, 12. teknik resim — conta) ───────────────────────────
 // KULLANICI KARARI: *"Zincir + kısıtlı"*. Eskiden öteleme dokunulan TEK şeklin bağımsız,
@@ -172,7 +173,7 @@ static bool offsetRing(ShapeBox* box, Ring* ring, double touchX, double touchY, 
     const double touchDist = std::hypot(touchX - ring->x, touchY - ring->y);
     const double newR = (touchDist > ring->radius) ? ring->radius + distance : ring->radius - distance;
     if (newR <= TrimTool::kTrimEps) {
-        box->reportConstraintConflict("Öteleme yarıçapı sıfırın altına indiremez; mesafeyi küçültün ya da dışa doğru ötelemeyi deneyin.");
+        box->reportConstraintConflict(TR("Öteleme yarıçapı sıfırın altına indiremez; mesafeyi küçültün ya da dışa doğru ötelemeyi deneyin.", "Offset cannot take the radius below zero; reduce the distance or try offsetting outward."));
         return false;
     }
     Ring* c = box->create_ring(ring->x, ring->y, newR, ring->thickness, ring->segments,
@@ -195,7 +196,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
     if (distance <= TrimTool::kTrimEps) return false;
     if (auto* ring = dynamic_cast<Ring*>(target)) return offsetRing(box, ring, touchX, touchY, distance);
     if (!isChainShape(target)) {
-        box->reportConstraintConflict("Öteleme yalnızca çizgi, yay ve halka için yapılabilir.");
+        box->reportConstraintConflict(TR("Öteleme yalnızca çizgi, yay ve halka için yapılabilir.", "Offset works only on lines, arcs and circles."));
         return false;
     }
     const bool cons = target->isConstruction;
@@ -264,7 +265,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
             scale = std::max(scale, r);
             const double newR = r - (nd.fwd ? 1.0 : -1.0) * side * distance;
             if (newR <= TrimTool::kTrimEps) {
-                box->reportConstraintConflict("Öteleme bir yayın yarıçapını sıfırın altına indiriyor; mesafeyi küçültün ya da öbür tarafa öteleyin.");
+                box->reportConstraintConflict(TR("Öteleme bir yayın yarıçapını sıfırın altına indiriyor; mesafeyi küçültün ya da öbür tarafa öteleyin.", "The offset takes an arc's radius below zero; reduce the distance or offset to the other side."));
                 return false;
             }
             geo[i].r = newR;
@@ -305,7 +306,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
             // Kesişim yoksa ya da bulunan, köşeden öteleme ölçeğinin çok ötesindeyse (taşıyıcılar
             // asıl köşenin yakınında kesişmiyor) reddet.
             if (best < 0 || std::hypot(pts[best].first - ox, pts[best].second - oy) > 50.0 * distance + eps) {
-                box->reportConstraintConflict("Bu köşede ötelenmiş kenarlar kesişmiyor; mesafeyi küçültün.");
+                box->reportConstraintConflict(TR("Bu köşede ötelenmiş kenarlar kesişmiyor; mesafeyi küçültün.", "The offset edges do not intersect at this corner; reduce the distance."));
                 return false;
             }
             const double ix = pts[best].first, iy = pts[best].second;
@@ -318,7 +319,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
         travelTangent(B, false, t2x, t2y);
         const double den = t1x * t2y - t1y * t2x;
         if (std::fabs(den) < 1e-9) {
-            box->reportConstraintConflict("Zincirde birbirini sürdüren paralel çizgiler var; öteleme köşesi tanımsız.");
+            box->reportConstraintConflict(TR("Zincirde birbirini sürdüren paralel çizgiler var; öteleme köşesi tanımsız.", "The chain contains collinear consecutive lines; the offset corner is undefined."));
             return false;
         }
         const double u = ((bx - ax) * t2y - (by - ay) * t2x) / den;
@@ -339,7 +340,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
         if (auto* l = dynamic_cast<Line*>(chain[i].s)) {
             if (std::hypot(geo[i].x2 - geo[i].x1, geo[i].y2 - geo[i].y1) <= eps) {
                 discardAll();
-                box->reportConstraintConflict("Öteleme bir kenarı sıfır uzunluğa indiriyor; mesafeyi küçültün.");
+                box->reportConstraintConflict(TR("Öteleme bir kenarı sıfır uzunluğa indiriyor; mesafeyi küçültün.", "The offset reduces an edge to zero length; reduce the distance."));
                 return false;
             }
             made = box->create_line(geo[i].x1, geo[i].y1, geo[i].x2, geo[i].y2,
@@ -358,7 +359,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
                 const double sw = wrapTwoPi(std::atan2(ey - cy, ex - cx) - std::atan2(sy - cy, sx - cx));
                 if (sw < 1e-6 || sw > sw0 + M_PI / 2) {
                     discardAll();
-                    box->reportConstraintConflict("Öteleme bir yayı tüketiyor; mesafeyi küçültün.");
+                    box->reportConstraintConflict(TR("Öteleme bir yayı tüketiyor; mesafeyi küçültün.", "The offset consumes an arc; reduce the distance."));
                     return false;
                 }
             }
@@ -483,7 +484,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
     }
     if (!ok) {
         discardAll();
-        box->reportConstraintConflict("Öteleme kopyaları asıllarına bağlanamadı (kısıtlamalarla çelişiyor); öteleme yapılmadı.");
+        box->reportConstraintConflict(TR("Öteleme kopyaları asıllarına bağlanamadı (kısıtlamalarla çelişiyor); öteleme yapılmadı.", "The offset copies could not be attached to their originals (conflicts with constraints); no offset was made."));
         return false;
     }
     box->pushState();

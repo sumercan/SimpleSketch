@@ -5,6 +5,7 @@
 #include "../constraints/solver/ConstraintSolver.h"
 #include <cmath>
 #include <algorithm>
+#include "../utils/Lang.h"
 
 double TrimTool::trimWrap2Pi(double a) {
     a = std::fmod(a, kTrimTwoPi);
@@ -560,7 +561,7 @@ bool TrimTool::trimAt(ShapeBox* box, Shape* target, double worldX, double worldY
             if (std::find(box->shapes.begin(), box->shapes.end(), piece) == box->shapes.end()) continue;
             if (ConstraintSolver::isSubgraphConsistent(box, piece)) continue;
             if (!ConstraintSolver::solveConsistentOrReject(box, piece, nullptr, false, NONE,
-                    "Kırpma uygulanamadı: kesim ucu çevredeki kısıtlamalarla sağlanamıyor."))
+                    TR("Kırpma uygulanamadı: kesim ucu çevredeki kısıtlamalarla sağlanamıyor.", "Trim could not be applied: the cut end cannot satisfy the surrounding constraints.")))
                 return false;
         }
     }

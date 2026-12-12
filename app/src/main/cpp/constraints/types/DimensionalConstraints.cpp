@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <string>
+#include "../../utils/Lang.h"
 
 namespace {
 
@@ -22,8 +23,8 @@ namespace {
 // değerden yeniye uyarlamalı adımlarla gidilir; hedefe varılamazsa HİÇBİR şey değişmez.
 const int kMaxContinuationAttempts = 40;
 const double kMinContinuationStepRatio = 1.0 / 64.0;
-const char* const kContinuationTimeoutMsg =
-    "Bu değişiklik tek seferde hesaplanamadı. Değeri daha küçük adımlarla değiştirin.";
+static const char* continuationTimeoutMsg() { return
+    TR("Bu değişiklik tek seferde hesaplanamadı. Değeri daha küçük adımlarla değiştirin.", "This change could not be computed in one step. Change the value in smaller steps."); }
 
 template <class Pred, class Add>
 bool addWithContinuationOnce(ShapeBox* box, Shape* a, Shape* b, double value, Pred isSameDimension, Add add) {
@@ -70,7 +71,7 @@ bool addWithContinuation(ShapeBox* box, Shape* a, Shape* b, double value, Pred i
     ConstraintSolver::FullyConstrainedFlagsDefer deferFlags(box);   // ara adımlarda gösterge yok, sonda bir kez
     if (addWithContinuationOnce(box, a, b, value, isSameDimension, add)) return true;
     const std::string failure = box->pendingConstraintWarning;
-    if (failure.empty() || failure == kContinuationTimeoutMsg || ConstraintSolver::sCentralJacobianDepth > 0) return false;
+    if (failure.empty() || failure == continuationTimeoutMsg() || ConstraintSolver::sCentralJacobianDepth > 0) return false;
     box->pendingConstraintWarning.clear();
     bool ok;
     { ConstraintSolver::CentralJacobianScope central; ok = add(value); }
@@ -196,7 +197,7 @@ bool DimensionalConstraints::stepToValue(ShapeBox* box, Shape* a, Shape* b, doub
             if (std::fabs(step) < minStep) break;
         }
     }
-    guard.restoreAndReport(saved, timedOut ? kContinuationTimeoutMsg : failure);
+    guard.restoreAndReport(saved, timedOut ? continuationTimeoutMsg() : failure);
     if (outTimedOut) *outTimedOut = timedOut;
     return false;
 }
@@ -334,13 +335,13 @@ bool DimensionalConstraints::addLengthOnce(ShapeBox* box, Shape* line, double va
     if (!symmetric) {
         preStretchFreeEnd(box, l, value);
         if (!ConstraintSolver::solveAndCommitOrReject(box, line, nullptr, false, NONE,
-                "Bu çizginin uzunluğu ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+                TR("Bu çizginin uzunluğu ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The length of this line cannot be set; it conflicts with other constraints. Remove one of the constraints."))) {
             box->geometricConstraints = std::move(savedConstraints);
             return false;
         }
     }
     return guard.settleOrRestore(line, savedConstraints,
-        "Bu çizginin uzunluğu ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.");
+        TR("Bu çizginin uzunluğu ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The length of this line cannot be set; it conflicts with other constraints. Remove one of the constraints."));
 }
 
 bool DimensionalConstraints::addRadiusOnce(ShapeBox* box, Shape* circleShape, double value) {
@@ -363,12 +364,12 @@ bool DimensionalConstraints::addRadiusOnce(ShapeBox* box, Shape* circleShape, do
     box->geometricConstraints.push_back({GC_RADIUS, circleShape, nullptr, NONE, NONE, value});
     box->pendingConstraintWarning.clear();
     if (!ConstraintSolver::solveAndCommitOrReject(box, circleShape, nullptr, false, NONE,
-            "Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The radius of this shape cannot be set; it conflicts with other constraints. Remove one of the constraints."))) {
         box->geometricConstraints = std::move(savedConstraints);
         return false;
     }
     return guard.settleOrRestore(circleShape, savedConstraints,
-        "Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.");
+        TR("Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The radius of this shape cannot be set; it conflicts with other constraints. Remove one of the constraints."));
 }
 
 bool DimensionalConstraints::isEllipseAxisLocked(const ShapeBox* box, Shape* ellipse, ShapeType axis) {
@@ -398,7 +399,7 @@ bool DimensionalConstraints::addEllipseAxisOnce(ShapeBox* box, Shape* ellipse, S
     gc.value = value;
     box->geometricConstraints.push_back(gc);
     box->pendingConstraintWarning.clear();
-    const char* msg = "Elipsin yarı ekseni ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.";
+    const char* msg = TR("Elipsin yarı ekseni ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The ellipse's semi-axis cannot be set; it conflicts with other constraints. Remove one of the constraints.");
     if (!ConstraintSolver::solveAndCommitOrReject(box, ellipse, nullptr, false, NONE, msg)) {
         box->geometricConstraints = std::move(savedConstraints);
         return false;
@@ -452,14 +453,14 @@ bool DimensionalConstraints::addFixedPoint(ShapeBox* box, Shape* shape, ShapeTyp
         ShapeRepository::translateSubgraphBy(box, shape, tdx, tdy);
 
     if (!ConstraintSolver::solveAndCommitOrReject(box, shape, nullptr, false, NONE,
-            "Bu nokta sabitlenemiyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.")) {
+            TR("Bu nokta sabitlenemiyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This point cannot be fixed; it conflicts with other constraints. Remove one of the constraints."))) {
         if (std::fabs(tdx) > 1e-6f || std::fabs(tdy) > 1e-6f)
             ShapeRepository::translateSubgraphBy(box, shape, -tdx, -tdy);
         box->geometricConstraints = std::move(savedConstraints);
         return false;
     }
     return guard.settleOrRestore(shape, savedConstraints,
-        "Bu nokta sabitlenemiyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.");
+        TR("Bu nokta sabitlenemiyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This point cannot be fixed; it conflicts with other constraints. Remove one of the constraints."));
 }
 
 bool DimensionalConstraints::addDistanceOnce(ShapeBox* box, Shape* a, ShapeType gripA, Shape* b, ShapeType gripB,
@@ -486,8 +487,8 @@ bool DimensionalConstraints::addDistanceOnce(ShapeBox* box, Shape* a, ShapeType 
         if (degenerate) {
             box->reportConstraintConflict(
                 distType == GC_DISTANCE_H
-                    ? "Yatay mesafe X eksenine göre tanımsız — Y eksenini seçin."
-                    : "Dikey mesafe Y eksenine göre tanımsız — X eksenini seçin.");
+                    ? TR("Yatay mesafe X eksenine göre tanımsız — Y eksenini seçin.", "Horizontal distance is undefined relative to the X axis — select the Y axis.")
+                    : TR("Dikey mesafe Y eksenine göre tanımsız — X eksenini seçin.", "Vertical distance is undefined relative to the Y axis — select the X axis."));
             return false;
         }
     }
@@ -565,9 +566,9 @@ bool DimensionalConstraints::addDistanceOnce(ShapeBox* box, Shape* a, ShapeType 
     }
     box->geometricConstraints.push_back(gcNew);
     box->pendingConstraintWarning.clear();
-    const char* msg = distType == GC_DISTANCE_H ? "Yatay mesafe ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın."
-                     : distType == GC_DISTANCE_V ? "Dikey mesafe ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın."
-                                                  : "Mesafe ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.";
+    const char* msg = distType == GC_DISTANCE_H ? TR("Yatay mesafe ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The horizontal distance cannot be set; it conflicts with other constraints. Remove one of the constraints.")
+                     : distType == GC_DISTANCE_V ? TR("Dikey mesafe ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The vertical distance cannot be set; it conflicts with other constraints. Remove one of the constraints.")
+                                                  : TR("Mesafe ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The distance cannot be set; it conflicts with other constraints. Remove one of the constraints.");
     // K2: iki NOKTA arası ölçüde (eksene / çizgiye değil) önce orta nokta yerinde denenir (bkz. solveWithMidpointPinned).
     // Ölçülen mesafe zaten istenen değerdeyse soru yok, eski yol.
     bool symmetric = false;
