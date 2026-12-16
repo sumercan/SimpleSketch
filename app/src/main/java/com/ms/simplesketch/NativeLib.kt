@@ -69,6 +69,9 @@ class NativeLib {
     external fun setSnapTypes(pointSnap: Boolean, angleSnap: Boolean)
     external fun setGridEnabled(enabled: Boolean)
     external fun setOrthoEnabled(enabled: Boolean)
+    // Cetvel (RulerView) için o anki görünüm: [piksel/birim, orijin ekran x, orijin ekran y, ızgara aralığı].
+    // Renderer ya da yüzey hazır değilse false. Yalnız okur (oturum kaydına yazılmaz).
+    external fun getRulerView(out: DoubleArray): Boolean
     // Oturum kaydı (native storage/SessionRecorder): sahneyi değiştiren her çağrı bu dosyaya yazılır; masaüstünde
     // tests/solver_test test_replay_file ile aynen oynatılır. Aynı yol ikinci kez verilirse kayıt kesilmez.
     external fun setRecordingPath(path: String)
@@ -127,7 +130,9 @@ class NativeLib {
 class MyGLRenderer(
     private val nativeLib: NativeLib,
     val context: Context,
-    private val onRendererCreated: () -> Unit = {}
+    private val onRendererCreated: () -> Unit = {},
+    /** GL thread'inde, her kareden sonra (bkz. NativeLib.getRulerView). */
+    private val onViewDrawn: (DoubleArray) -> Unit = {}
 ) : GLSurfaceView.Renderer,
     ScaleGestureDetector.OnScaleGestureListener {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -152,8 +157,11 @@ class MyGLRenderer(
         nativeLib.onSurfaceChanged(width, height)
     }
 
+    private val rulerState = DoubleArray(4)
+
     override fun onDrawFrame(gl: GL10?) {
         nativeLib.onDrawFrame()
+        if (nativeLib.getRulerView(rulerState)) onViewDrawn(rulerState)
     }
 
     // Ekranı iki parmakla büyütüp küçültmek için

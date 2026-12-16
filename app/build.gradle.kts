@@ -27,8 +27,8 @@ android {
         targetSdk = 36
         // Play'e her yüklemede versionCode BİR artırılır (Play aynı ya da küçük kodu reddeder);
         // versionName kullanıcıya görünen sürüm (ana.ara.yama).
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Hata raporunda (BugReport.kt) hangi koddan derlendiği: kısa git hash'i; git yoksa / depo değilse "bilinmiyor".
@@ -72,6 +72,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // Telefonda Play sürümünün YANINA kurulan deneme kopyası (Play kopyası Google'ın anahtarıyla imzalı,
+        // yerel APK onun üzerine kurulamaz). Release ile aynı; yalnız paket adı ve uygulama adı (src/trial/res) farklı.
+        // Play'e YÜKLENMEZ. Derleme: :app:assembleTrial
+        create("trial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".trial"
+            versionNameSuffix = "-deneme"
+            matchingFallbacks += "release"
         }
     }
     compileOptions {

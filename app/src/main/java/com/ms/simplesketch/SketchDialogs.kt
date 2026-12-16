@@ -1,10 +1,20 @@
 package com.ms.simplesketch
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.widget.Toast
+import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.appcompat.widget.PopupMenu
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -25,6 +35,82 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 object SketchDialogs {
     fun builder(context: Context): MaterialAlertDialogBuilder =
         MaterialAlertDialogBuilder(context, R.style.Theme_SimpleSketch_Dialog)
+
+    /**
+     * "Nasıl Kullanılır": açılış ekranındaki "?" ve çizim ekranının ≡ menüsü. Uzun metin yerine iki seçenek
+     * (2026-12-16, kullanıcı kararı): rehberli ilk çizim ([Tutorial]) ve hareket kartları ([GestureGuide]).
+     */
+    fun showHelp(context: Context, onLearn: () -> Unit) {
+        val builder = builder(context)
+        val ctx = builder.context
+        val dp = ctx.resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(12), px(16), 0) }
+        val dialog = builder.setTitle(R.string.help_title).setView(list)
+            .setNegativeButton(R.string.action_close, null).create()
+        fun option(icon: Int, title: Int, subtitle: Int, action: () -> Unit) {
+            val row = LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(12), px(12), px(12), px(12))
+                background = RippleDrawable(ColorStateList.valueOf(0x334DD0E1),
+                    GradientDrawable().apply {
+                        cornerRadius = 14 * dp
+                        setColor(ctx.getColor(R.color.sketch_surface))
+                        setStroke(px(1), ctx.getColor(R.color.sketch_outline))
+                    }, null)
+                setOnClickListener { dialog.dismiss(); action() }
+            }
+            row.addView(ImageView(ctx).apply {
+                setImageResource(icon)
+                setColorFilter(ctx.getColor(R.color.sketch_accent))
+                setBackgroundResource(R.drawable.bg_icon_tile)
+                setPadding(px(10), px(10), px(10), px(10))
+            }, LinearLayout.LayoutParams(px(48), px(48)))
+            val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), 0, 0, 0) }
+            texts.addView(label(ctx, ctx.getString(title)).apply { textSize = 17f; setTypeface(typeface, Typeface.BOLD) })
+            texts.addView(label(ctx, ctx.getString(subtitle), muted = true))
+            row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            list.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = px(12) })
+        }
+        option(R.drawable.ic_draw, R.string.help_learn, R.string.help_learn_sub, onLearn)
+        option(R.drawable.ic_gesture, R.string.help_gestures, R.string.help_gestures_sub) { GestureGuide.show(context) }
+        option(R.drawable.ic_info, R.string.about_title, R.string.about_sub) { showAbout(context) }
+        dialog.show()
+    }
+
+    /** Hakkında: sürüm + geliştiriciye ulaşma (hata bildirimi dışındaki konular; hata için ≡ → Hata Bildir). */
+    private fun showAbout(context: Context) {
+        val builder = builder(context)
+        val ctx = builder.context
+        val dp = ctx.resources.displayMetrics.density
+        val pad = (24 * dp).toInt()
+        val mail = {
+            try {
+                context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + BugReport.CONTACT_EMAIL))
+                    .putExtra(Intent.EXTRA_SUBJECT, ctx.getString(R.string.app_name)))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, R.string.about_no_mail_app, Toast.LENGTH_LONG).show()
+            }
+        }
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(label(ctx, ctx.getString(R.string.app_name)).apply { textSize = 20f; setTypeface(typeface, Typeface.BOLD) })
+            addView(label(ctx, ctx.getString(R.string.about_version, BuildConfig.VERSION_NAME), muted = true))
+            addView(label(ctx, ctx.getString(R.string.about_contact)).apply { textSize = 16f; setPadding(0, pad, 0, pad / 3) })
+            // Seçilebilir: e-posta uygulaması yoksa adres kopyalanabilsin.
+            addView(label(ctx, BugReport.CONTACT_EMAIL).apply {
+                textSize = 16f
+                setTextColor(ctx.getColor(R.color.sketch_accent))
+                setTextIsSelectable(true)
+            })
+        }
+        builder.setTitle(R.string.about_title).setView(content)
+            .setNegativeButton(R.string.action_close, null)
+            .setPositiveButton(R.string.about_write) { _, _ -> mail() }
+            .show()
+    }
 
     /** ≡ / ⋮ menüleri: koyu zemin + açık yazı (açılış ekranının PopupMenu stiliyle aynı). */
     fun popupMenu(context: Context, anchor: View): PopupMenu =

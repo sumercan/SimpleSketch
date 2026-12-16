@@ -103,6 +103,9 @@ public:
     // önceki çizimin "Ekrana Sığdır" zoom'u (ör. 0.05) yeni çizimde kalıyor, ilk çizgi
     // binlerce birim çıkıyordu (emülatörde görüldü).
     void resetView();
+    // Kenar cetveli için: [piksel/birim, orijin ekran x, orijin ekran y, ızgara aralığı (birim)].
+    // Yüzey boyutu henüz bilinmiyorsa false. Yalnız okur.
+    bool getRulerView(double out[4]) const;
     // clearSelections=false SADECE Kutu Seçimi'nin kendi-kendine SELECT'e dönüşü için var
     // (2026-08-25: setMode'un HER ZAMAN box->clearAllSelections() çağırması, kutu seçiminin
     // AZ ÖNCE seçtiği şekilleri, dönüş anında SESSİZCE siliyordu — kullanıcı "hiçbir şey

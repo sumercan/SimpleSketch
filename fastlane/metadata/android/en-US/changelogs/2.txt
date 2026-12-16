@@ -1,0 +1,7 @@
+• Learn by doing: make your first drawing with a 1-minute guide.
+• Gestures: animated cards for drawing, zooming and editing dimensions.
+• Tool hints: how to use the selected tool, shown at the top of the screen.
+• Rulers along the edges of the drawing area.
+• About page with a contact address.
+• The app now always stays in portrait.
+• Fixed: the keyboard and the old dimension could stay on screen after applying a dimension.

@@ -57,11 +57,14 @@ cpp/utils/DisplayFormat | Sayı gösterimi (ölçü biçimleri, niceRoundDown)
 cpp/utils/Geometry | Kesişim / geometri yardımcıları
 cpp/utils/Utils | Shader yükleme, GL hata denetimi
 java/com/ms/simplesketch/BugReport | Hata raporu: süreç başında çökme denetimi (session.alive + ApplicationExitInfo → session.prev.ssrec), ≡ → Hata Bildir (MARK + zip + FileProvider paylaşım); SimpleSketchApp
-java/com/ms/simplesketch/IconHelp | Kısıt ikon açıklamaları (uzun basınca)
+java/com/ms/simplesketch/IconHelp | Araç açıklamaları: uzun basma baloncuğu + üstteki ipucu satırı
+java/com/ms/simplesketch/Tutorial | "Deneyerek öğren": gerçek çizim ekranında rehberli ilk çizim (5 adım) + hedef halkası/parmak katmanı
+java/com/ms/simplesketch/GestureGuide | "Hareketler": animasyonlu hareket kartları (koddan çizilir)
 java/com/ms/simplesketch/MainActivity | Ana UI: alt bar şeritleri, dokunma, diyaloglar, proje açma/temizleme, kısıt listesi paneli
 java/com/ms/simplesketch/NativeLib | JNI bildirimleri + MyGLRenderer
 java/com/ms/simplesketch/ProjectManager | Proje/dosya işlemleri (SAF, autoSave)
 java/com/ms/simplesketch/ProjectPickerActivity | Açılış ekranı (Yeni Çizim, kayıtlı projeler, taslak kartı)
 java/com/ms/simplesketch/ProjectStore | Proje deposu (liste, küçük resim, meta)
 java/com/ms/simplesketch/SketchDialogs | Tek diyalog / açılır menü stili (koyu blueprint, gece/gündüz bağımsız): builder, popupMenu, EditText/CheckBox/etiket renkleri, tehlikeli düğme
+java/com/ms/simplesketch/RulerView | Kenar cetveli (üst X, sol Y; yalnız gösterge, görünüm native getRulerView)
 java/com/ms/simplesketch/ToolStrip | Kayan araç şeridi (≥56dp slotlar)

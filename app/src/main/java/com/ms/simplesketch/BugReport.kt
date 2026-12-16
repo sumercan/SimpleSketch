@@ -74,6 +74,7 @@ object BugReport {
     private const val JAVA_CRASH = "last_crash.txt"      // filesDir: yakalanmayan Java istisnasının yığın izi
     private const val PREFS = "SimpleSketchPrefs"
     private const val KEY_LAST_EXIT_TS = "bugreport_last_exit_ts"
+    const val CONTACT_EMAIL = "developer.sumercan@gmail.com"   // PRIVACY.md ve mağaza sayfasıyla aynı
     private const val REPORT_DIR = "bugreport"           // cacheDir altında; res/xml/file_paths.xml ile aynı
     private const val MAX_TRACE_BYTES = 256 * 1024
 
@@ -262,7 +263,8 @@ object BugReport {
         items += activity.getString(R.string.bug_item_note)
         items += activity.getString(R.string.bug_item_device)
         val consent = activity.getString(R.string.bug_consent_header) + "\n" + items.joinToString("\n") { "• $it" } +
-            "\n\n" + activity.getString(R.string.bug_consent_privacy)
+            "\n\n" + activity.getString(R.string.bug_consent_privacy) +
+            "\n\n" + activity.getString(R.string.bug_contact, CONTACT_EMAIL)
 
         // Yazı renkleri açıkça paletten: koyu yüzeyde etkinliğin (açık) temasından gelen soluk renk okunmuyordu.
         val textColor = ctx.getColor(R.color.sketch_text)
@@ -278,7 +280,7 @@ object BugReport {
             hint = activity.getString(R.string.bug_note_hint)
         })
         box.addView(input)
-        box.addView(TextView(ctx).apply { text = consent; setPadding(0, pad / 2, 0, 0); setTextColor(mutedColor); textSize = 14f })
+        box.addView(TextView(ctx).apply { text = consent; setPadding(0, pad / 2, 0, 0); setTextColor(mutedColor); textSize = 14f; setTextIsSelectable(true) })
         val scroll = ScrollView(ctx).apply { addView(box) }
 
         builder
@@ -369,6 +371,8 @@ object BugReport {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/zip"
                 putExtra(Intent.EXTRA_STREAM, uri)
+                // E-posta uygulamaları "Kime" alanını doldurur; diğerleri (mesajlaşma, dosya) yok sayar.
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(CONTACT_EMAIL))
                 putExtra(Intent.EXTRA_SUBJECT, activity.getString(R.string.bug_share_subject, BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH))
                 putExtra(Intent.EXTRA_TEXT, note.ifEmpty { activity.getString(R.string.bug_share_text) })
                 clipData = ClipData.newRawUri("", uri)

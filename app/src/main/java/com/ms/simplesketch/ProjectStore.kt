@@ -229,6 +229,11 @@ object ProjectStore {
     /** MainActivity intent'i: proje yerine bekleyen taslağı aç. */
     const val EXTRA_RESUME_DRAFT = "resume_draft"
 
+    /** MainActivity intent'i: rehberli ilk çizim ("Deneyerek öğren", bkz. Tutorial). Hiçbir yere kaydetmez. */
+    const val EXTRA_TUTORIAL = "tutorial"
+    /** Rehber bitince geri açılacak çizimin intent'i (çizim ekranından başlatıldıysa). */
+    const val EXTRA_TUTORIAL_RETURN = "tutorial_return"
+
     fun draftFile(context: Context): File = File(context.filesDir, DRAFT_FILE)
 
     /**

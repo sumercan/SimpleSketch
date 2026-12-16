@@ -1,9 +1,13 @@
 package com.ms.simplesketch
 
 import android.annotation.SuppressLint
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -31,8 +35,10 @@ import androidx.core.content.ContextCompat
  * çiziyoruz; böylece her sürümde aynı davranır.
  *
  * Anahtar ikonun `contentDescription`'ı (dile göre değişir; eşleme kaynak kimlikleriyle).
- * Yeni bir ikon eklerken buraya da bir satır ekle; eksikse yalnızca ikonun adı gösterilir. Metinler kısa (~70 karakter): baloncuk
- * bir bakışta okunmalı.
+ * Yeni bir ikon eklerken buraya da bir satır ekle; eksikse yalnızca ikonun adı gösterilir. Aynı metin
+ * çizim ekranının üstündeki ipucu satırında da durur: dokunuşları SIRASIYLA, parmağın ne zaman
+ * kalkacağıyla birlikte yaz (kullanıcı isteği 2026-12-16) ve native davranışla (drawing/tools,
+ * ModeDispatcher) karşılaştır.
  */
 object IconHelp {
 
@@ -74,6 +80,7 @@ object IconHelp {
         R.string.tool_show_construction to R.string.help_show_construction,
         R.string.tool_snap to R.string.help_snap,
         R.string.tool_grid to R.string.help_grid,
+        R.string.tool_ruler to R.string.help_ruler,
         R.string.tool_ortho to R.string.help_ortho,
         R.string.tool_tangent to R.string.help_tangent,
         R.string.tool_horizontal to R.string.help_horizontal,
@@ -98,6 +105,15 @@ object IconHelp {
     private val handler = Handler(Looper.getMainLooper())
     private var bubble: PopupWindow? = null
     private val hideBubble = Runnable { dismiss() }
+
+    /** Açıklamanın başındaki araç adını ("Yay:") kalın yapar. */
+    fun styled(text: String): CharSequence {
+        val end = text.indexOf(':')
+        if (end <= 0) return text
+        return SpannableString(text).apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, end + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
 
     fun textFor(ctx: android.content.Context, description: CharSequence?): String? {
         val d = description?.toString() ?: return null
@@ -139,7 +155,7 @@ object IconHelp {
         fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm).toInt()
 
         val label = TextView(ctx).apply {
-            this.text = text
+            this.text = styled(text)
             setTextColor(ContextCompat.getColor(ctx, R.color.sketch_text))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(dp(12f), dp(8f), dp(12f), dp(8f))

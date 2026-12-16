@@ -12,3 +12,6 @@ local.properties
 
 # Android Studio release çıktıları (AAB, sembol dosyaları)
 /app/release/
+
+# Test kullanicilarindan gelen hata raporlari (kullanici verisi)
+/bug_reports/

@@ -209,6 +209,17 @@ void GLESRenderer::resetView() {
     updateViewMatrix();
 }
 
+bool GLESRenderer::getRulerView(double out[4]) const {
+    if (viewWidth <= 0.f || viewHeight <= 0.f || screenWidth <= 0.f || screenHeight <= 0.f) return false;
+    // screenToWorld'ün tersi, dünya (0,0) için.
+    const double pxPerUnit = (double)screenWidth / viewWidth * zoomLevel;
+    out[0] = pxPerUnit;
+    out[1] = screenWidth  * 0.5 - cameraPos.x * pxPerUnit;
+    out[2] = screenHeight * 0.5 + cameraPos.y * pxPerUnit;
+    out[3] = SnapManager::computeGridSpacing(zoomLevel);
+    return true;
+}
+
 void GLESRenderer::updateViewMatrix() {
     viewMatrix = glm::mat4(1.0f);
     viewMatrix = glm::scale(viewMatrix, glm::vec3(zoomLevel, zoomLevel, 1.0f));

@@ -1281,6 +1281,31 @@ static void test_ui_arc_self_angle_keeps_bound_end() {
     s.sceneOk("UI yay açısı (bağlı bitiş)");
 }
 
+// Kenar cetveli (2026-12-15): getRulerView'in verdiği ölçek ve orijin, dokunuşun düştüğü dünya noktasıyla aynı olmalı
+// (cetvelin okuduğu = çizilen). Yakınlaştırılmış, orijini ortada olmayan görünümde denenir.
+static void test_ruler_view_matches_touch_mapping() {
+    std::printf("test_ruler_view_matches_touch_mapping\n");
+    ShapeBox box; UiSession s(box);
+    double v[4];
+    check(s.u.r.getRulerView(v) && std::fabs(v[0] - 5.4) < 1e-6 && std::fabs(v[1] - 540) < 1e-6 && std::fabs(v[2] - 1000) < 1e-6,
+          "varsayilan gorunum: 5.4 px/birim, orijin ekran ortasinda");
+    check(v[3] == SnapManager::computeGridSpacing(1.0), "rakamli aralik izgara araligiyla ayni");
+    s.u.r.handleZoom(200.f, 300.f, 2.5f); s.frame();
+    check(s.u.r.getRulerView(v) && std::fabs(v[0] - 13.5) < 1e-4, "2.5 kat yakinlasinca olcek 13.5 px/birim");
+    s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_LINE); s.frame();
+    const float px[2] = {310.f, 820.f}, py[2] = {450.f, 1370.f};
+    s.u.r.handleTouch(ACTION_DOWN, px[0], py[0]); s.frame();
+    s.u.r.handleTouch(ACTION_MOVE, px[1], py[1]); s.frame();
+    s.u.r.handleTouch(ACTION_UP,   px[1], py[1]); s.frame();
+    Line* l = dynamic_cast<Line*>(s.lastShape());
+    check(l != nullptr, "cizgi cizildi");
+    if (!l) return;
+    auto near = [&](double wx, double wy, int i) {
+        return std::fabs(v[1] + wx * v[0] - px[i]) < 0.01 && std::fabs(v[2] - wy * v[0] - py[i]) < 0.01;
+    };
+    check(near(l->x1, l->y1, 0) && near(l->x2, l->y2, 1), "cetvelin gosterdigi yer = dokunulan piksel (0.01 px)");
+}
+
 void register_ui_modes() {
     RUN(test_fuzz_found_point_on_shape_group_premove_plateau);
     RUN(test_delete_edge_keeps_corner_distance);
@@ -1328,4 +1353,5 @@ void register_ui_modes() {
     RUN(test_meta_found_seed4_far_coincident_cluster_shift);
     RUN(test_meta_found_seed12_horizontal_nearest_branch);
     RUN(test_ui_arc_self_angle_keeps_bound_end);
+    RUN(test_ruler_view_matches_touch_mapping);
 }

@@ -24,3 +24,5 @@
 - **Sürükleme:** `input motionevent DOWN/MOVE/UP x y` (tek `adb shell` içinde, `sleep 0.04`); UP'tan önce `screencap` alınabilir. Çözücü izleme gecikmesi adımla orantılı: küçük adım kullan.
 - **Doğrulama:** `adb exec-out run-as com.ms.simplesketch cat files/autosave.json` (önce HOME tuşu + 5 sn: onPause kaydeder); python ile kuramla karşılaştır. İkisi bağlıyken `export ANDROID_SERIAL=emulator-5554`.
 - **Kullanıcıya göstermek:** uygulama P'nin izini ÇİZMEZ; görsel bir sonuç istenirse referans şekil çiz (Elips/Daire) ve ekran görüntüsünde göster; sayısal doğrulamayı "görsel doğrulama" diye sunma.
+- **Kısıt şeridi sonu (2026-12-15):** Cetvel anahtarı eklendi; sola tam kaydırınca Yardımcı 333, Snap 499, Izgara 665, **Cetvel 831**, Ortho 997 (y = 2074).
+- **≡ menüsü (2026-12-16, 14 öğe, x ≈ 180):** Geri Al 458, sonra her öğe +126: … Kaydet 1214, Aç 1592, Temizle 1718, Nasıl Kullanılır 1844, Araç İpuçları 1970, Hata Bildir 2096. Araç seçiliyken üstte ipucu satırı (y ≈ 180–318; × 1003, 248).

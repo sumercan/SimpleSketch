@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
         // iki parmağın yere inmesi için biraz daha cömert davranılıyor.)
         const val TWO_FINGER_TAP_MS = 300L
 
+        private const val PREFS = "SimpleSketchPrefs"          // ProjectStore ile aynı dosya
+        private const val KEY_RULER = "ruler_enabled"
+        private const val KEY_HINTS = "tool_hints_enabled"
         const val STATE_PROJECT_URI = "current_project_uri"
         const val STATE_DRAFT_WRITABLE = "draft_writable"
 
@@ -70,6 +73,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dimensionSelector: ToolStrip
     private lateinit var editSelector: ToolStrip
     private lateinit var propertiesPanel: TextView
+    // Araç ipucu satırı (üstte): seçili araç ne bekliyor — bkz. updateToolHint
+    private lateinit var topOverlay: View
+    private lateinit var toolHintBar: View
+    private lateinit var toolHintText: TextView
+    private var activeShapeButton: ImageButton? = null
+    private lateinit var rulerView: RulerView
     // Kısıtlama Listesi paneli (sağdan açılan çekmece) — bkz. setupConstraintListPanel
     private lateinit var constraintListPanel: LinearLayout
     private lateinit var constraintListRows: LinearLayout
@@ -216,6 +225,15 @@ class MainActivity : AppCompatActivity() {
             IconHelp.attachAll(root)
         }
 
+        if (intent.getBooleanExtra(ProjectStore.EXTRA_TUTORIAL, false)) {
+            // Rehber her (yeniden) kuruluşta boş sayfadan başlar ve hiçbir yere kaydetmez.
+            pm.draftWritable = false
+            glSurfaceView.queueEvent { nativeLib.clearProject(); glSurfaceView.requestRender() }
+            sceneInMemory = true
+            topOverlay.visibility = View.GONE      // ipucu satırının yerini rehber kartı alır
+            tutorial = Tutorial(tutorialHost).also { it.start() }
+            return
+        }
         pm.currentProjectUri = savedInstanceState?.getString(STATE_PROJECT_URI)?.let(Uri::parse)
         pm.draftWritable = savedInstanceState?.getBoolean(STATE_DRAFT_WRITABLE, true) ?: true
         when {
@@ -229,6 +247,57 @@ class MainActivity : AppCompatActivity() {
             else -> restoreAfterProcessDeath()
         }
         sceneInMemory = true
+    }
+
+    // ── "Deneyerek öğren" (Tutorial) ──
+    private var tutorial: Tutorial? = null
+    private val tutorialHost = object : Tutorial.Host {
+        override val context get() = this@MainActivity
+        override val root: CoordinatorLayout get() = glSurfaceView.parent as CoordinatorLayout
+        override val nativeLib get() = this@MainActivity.nativeLib
+        override val mode get() = currentMode
+        override val drawShape get() = this@MainActivity.drawShape
+        override val shapePanelOpen get() = shapeSelector.visibility == View.VISIBLE
+        override val dimensionPanelOpen get() = dimensionSelector.visibility == View.VISIBLE
+        override val btnDraw: View get() = findViewById(R.id.btnDraw)
+        override val btnRect: View get() = findViewById(R.id.btnRect)
+        override val btnDimension: View get() = findViewById(R.id.btnDimension)
+        override val btnDistance: View get() = dimensionSelector.row.getChildAt(0)   // ilk düğme: Mesafe
+        override val allButtons: List<View> by lazy {
+            val found = mutableListOf<View>()
+            fun collect(v: View) {
+                if (v is ImageButton) found.add(v)
+                else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+            }
+            listOf(findViewById<View>(R.id.bottomAppBar), shapeSelector, dimensionSelector).forEach(::collect)
+            found
+        }
+        override fun worldToScreen(x: Double, y: Double) = rulerView.worldToScreen(x, y)
+        override fun exitTool() = exitToSelectMode(notify = false)
+        override fun finishTutorial() = leaveTutorial()
+    }
+
+    // Çizim ekranından rehbere geçiş: çizim önce yazılır, bu etkinlik kapanır; rehber bitince aynı
+    // çizim açılış ekranından açılır gibi yeniden açılır (native sahne SÜREÇTE TEK, iki etkinlik paylaşamaz).
+    private fun startTutorialFromDrawing() {
+        val uri = pm.currentProjectUri
+        // Yazılamadıysa (hata mesajını saveToUri gösterir) çizimi bırakıp gitme.
+        if (uri != null && nativeLib.isSceneDirty() && !pm.saveToUri(uri)) return
+        pm.autoSave()
+        val back = Intent(this, MainActivity::class.java)
+        if (uri != null) back.putExtra("project_uri", uri.toString())
+        else if (ProjectStore.draftModified(this) != null) back.putExtra(ProjectStore.EXTRA_RESUME_DRAFT, true)
+        startActivity(Intent(this, MainActivity::class.java)
+            .putExtra(ProjectStore.EXTRA_TUTORIAL, true)
+            .putExtra(ProjectStore.EXTRA_TUTORIAL_RETURN, back))
+        finish()
+    }
+
+    private fun leaveTutorial() {
+        tutorial?.pause()
+        androidx.core.content.IntentCompat.getParcelableExtra(intent, ProjectStore.EXTRA_TUTORIAL_RETURN, Intent::class.java)
+            ?.let { startActivity(it) }
+        finish()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -262,6 +331,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         IconHelp.dismiss()
+        tutorial?.pause()
         autoSaveHandler.removeCallbacks(periodicAutoSave)
         pm.autoSave()
         glSurfaceView.onPause()
@@ -273,6 +343,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         glSurfaceView.onResume()
+        tutorial?.resume()
         autoSaveHandler.removeCallbacks(periodicAutoSave)
         autoSaveHandler.postDelayed(periodicAutoSave, AUTOSAVE_INTERVAL_MS)
         BugReport.maybePromptAfterCrash(this, nativeLib::saveProject, nativeLib::markRecording)
@@ -284,7 +355,10 @@ class MainActivity : AppCompatActivity() {
         glSurfaceView = findViewById(R.id.glSurfaceView)
         glSurfaceView.setEGLContextClientVersion(3)
         glSurfaceView.setPreserveEGLContextOnPause(true)
-        val myRenderer = MyGLRenderer(nativeLib, this) { pushUiStateToNative() }
+        rulerView = findViewById(R.id.rulerView)
+        val myRenderer = MyGLRenderer(nativeLib, this,
+            onRendererCreated = { pushUiStateToNative() },
+            onViewDrawn = rulerView::update)
         glSurfaceView.setRenderer(myRenderer)
         glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         scaleDetector = ScaleGestureDetector(this, myRenderer)
@@ -296,10 +370,51 @@ class MainActivity : AppCompatActivity() {
         dimensionSelector = findViewById(R.id.dimensionSelector)
         editSelector = findViewById(R.id.editSelector)
         propertiesPanel = findViewById(R.id.propertiesPanel)
+        topOverlay = findViewById(R.id.topOverlay)
+        toolHintBar = findViewById(R.id.toolHintBar)
+        toolHintText = findViewById(R.id.tvToolHint)
+        findViewById<ImageButton>(R.id.btnToolHintClose).setOnClickListener {
+            setHintsEnabled(false)
+            showToast(getString(R.string.toast_hints_off), quick = false)
+        }
+        showRuler(isRulerEnabled())
         constraintListPanel = findViewById(R.id.constraintListPanel)
         constraintListRows  = findViewById(R.id.constraintListRows)
         constraintListEmpty = findViewById(R.id.tvConstraintListEmpty)
         applyPanelLayout()
+    }
+
+    // Cetvel seçimi kalıcı (Snap / Izgara'nın aksine): bir çalışma modu değil, görünüm tercihi.
+    private fun isRulerEnabled() = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_RULER, true)
+
+    private fun showRuler(show: Boolean) {
+        rulerView.visibility = if (show) View.VISIBLE else View.GONE
+        // İpucu satırı ve Özellikler paneli cetvelin altından / sağından başlasın.
+        val inset = if (show) rulerView.thickness.toInt() else 0
+        (topOverlay.layoutParams as CoordinatorLayout.LayoutParams).also {
+            it.topMargin = inset
+            it.leftMargin = inset
+            topOverlay.layoutParams = it
+        }
+    }
+
+    // ── Araç ipucu satırı (2026-12-16, test kullanıcıları: "açıklama yetersiz") ──
+    // Araç seçiliyken ne yapılacağını yazar ve araç bırakılana kadar kalır. Metin,
+    // uzun basma baloncuğuyla AYNI kaynak (IconHelp). Dokunuşları geçirir (× hariç).
+    // Neden üstte: alttaki satırı çizen el ve toast'lar örterdi.
+    private fun hintsEnabled() = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_HINTS, true)
+
+    private fun setHintsEnabled(on: Boolean) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_HINTS, on).apply()
+        updateToolHint()
+    }
+
+    private fun updateToolHint() {
+        val button = if (currentMode == 2) activeShapeButton
+                     else activeToolButton?.takeIf { activeToolMode == currentMode }
+        val text = if (hintsEnabled()) IconHelp.textFor(this, button?.contentDescription) else null
+        if (text != null) toolHintText.text = IconHelp.styled(text)
+        toolHintBar.visibility = if (text != null) View.VISIBLE else View.GONE
     }
 
     private fun applyPanelLayout() {
@@ -452,7 +567,7 @@ class MainActivity : AppCompatActivity() {
                 drawShape = shape
                 nativeLib.setDrawShape(shape)
                 setActiveShapeButton(it as ImageButton)
-                showToast(getString(label))
+                if (!hintsEnabled()) showToast(getString(label))   // ipucu satırı adı zaten yazıyor
             }
         }
         setActiveShapeButton(findViewById(R.id.btnPoint))
@@ -608,6 +723,16 @@ class MainActivity : AppCompatActivity() {
             )
             showToast(getString(if (gridEnabled) R.string.toast_grid_on else R.string.toast_grid_off))
         }
+        // Cetvel toggle — kenar cetveli (RulerView); yalnız gösterge, native tarafa bilgi gitmez
+        addConstraintButton(R.drawable.ic_ruler, getString(R.string.tool_ruler), autoToast = false) {
+            val on = !isRulerEnabled()
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RULER, on).apply()
+            showRuler(on)
+            it.setColorFilter(
+                ContextCompat.getColor(this, if (on) R.color.purple_500 else android.R.color.white))
+            showToast(getString(if (on) R.string.toast_ruler_on else R.string.toast_ruler_off))
+        }.setColorFilter(ContextCompat.getColor(this,
+            if (isRulerEnabled()) R.color.purple_500 else android.R.color.white))
         // Ortho toggle — çizim sırasında ikinci nokta yatay/dikeye (90°) kilitlenir
         addConstraintButton(R.drawable.ic_ortho, getString(R.string.tool_ortho), autoToast = false) {
             orthoEnabled = !orthoEnabled
@@ -643,7 +768,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         btn.setOnClickListener {
-            if (autoToast) showToast(description)
+            if (autoToast && !hintsEnabled()) showToast(description)   // ipucu satırı adı zaten yazıyor
             onClick(btn)
         }
         panel.row.addView(btn)
@@ -685,14 +810,16 @@ class MainActivity : AppCompatActivity() {
     private fun setupMenuButton() {
         findViewById<ImageButton>(R.id.btnMenu).setOnClickListener { view ->
             val popup = SketchDialogs.popupMenu(this, view)   // koyu menü, gece/gündüz bağımsız
-            // "Projeyi Sil" ve "Nasıl Kullanılır" BURADA DEĞİL (kullanıcı isteği
-            // 2026-09-03): silme açılış ekranındaki proje kartından yapılıyor
-            // (⋮ → Sil), rehber de açılış ekranındaki "?" düğmesinde.
+            // "Projeyi Sil" BURADA DEĞİL (kullanıcı isteği 2026-09-03): silme açılış
+            // ekranındaki proje kartından yapılıyor (⋮ → Sil). "Nasıl Kullanılır"
+            // 2026-12-16'da geri geldi (çizerken takılan yardıma ulaşamıyordu).
             // Öğeler kimlikle ayırt edilir (başlık dile göre değişir).
             listOf(R.string.menu_undo, R.string.menu_redo, R.string.menu_delete_selected, R.string.menu_toggle_construction,
                    R.string.menu_recalculate, R.string.menu_zoom_fit,
                    R.string.menu_save, R.string.menu_save_as, R.string.menu_export_dxf, R.string.menu_open,
-                   R.string.menu_clear, R.string.menu_report_bug)
+                   R.string.menu_clear, R.string.help_title,
+                   if (hintsEnabled()) R.string.menu_hide_hints else R.string.menu_show_hints,
+                   R.string.menu_report_bug)
                 .forEach { popup.menu.add(0, it, 0, it) }
 
             popup.setOnMenuItemClickListener { item ->
@@ -739,6 +866,9 @@ class MainActivity : AppCompatActivity() {
                     )
                     R.string.menu_open      -> openFileLauncher.launch(arrayOf("application/json", "*/*"))
                     R.string.menu_clear -> onClearRequested()
+                    R.string.help_title -> SketchDialogs.showHelp(this) { startTutorialFromDrawing() }
+                    R.string.menu_hide_hints -> setHintsEnabled(false)
+                    R.string.menu_show_hints -> setHintsEnabled(true)
                     R.string.menu_report_bug -> BugReport.showReportDialog(this, nativeLib::saveProject, nativeLib::markRecording)
                 }
                 true
@@ -747,9 +877,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Açık değer dialogu. Pencere görünüp dokunuşları almaya başlayana dek (~100 ms) hızlı ikinci dokunuş hâlâ TUVALE
+    // gelir: aynı istek için ikinci dialog açılıyor, "Uygula" üsttekini kapatınca alttaki klavye ve ESKİ değerle
+    // kalıyordu (2026-12-16, kullanıcı telefonda bildirdi; kenara çift dokununca emülatörde birebir üretildi).
+    private var valueDialog: AlertDialog? = null
+    private var swallowGesture = false
+    private fun valueDialogOpen() = valueDialog?.isShowing == true
+
     private fun setupTouchHandler() {
         glSurfaceView.setOnTouchListener { _, event ->
             val action = event.actionMasked
+            // Değer dialogu açıkken başlayan jest bütünüyle yutulur (bkz. valueDialog).
+            if (action == MotionEvent.ACTION_DOWN) swallowGesture = valueDialogOpen()
+            if (swallowGesture) return@setOnTouchListener true
             // Oturum kaydı döndürmesi parmak ekrandayken yapılmaz (yarım jestle başlayan parça oynatılamaz): iniş
             // native çağrısından ÖNCE, kalkış SONRA bildirilir — arada çizilen kare temkinli "parmak var" görür.
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN)
@@ -881,6 +1021,7 @@ class MainActivity : AppCompatActivity() {
                             hidePanels()
                             clearActiveButton()
                             syncToolHighlight()
+                            updateToolHint()
                         }
                         // İki parmak kısa sürede ve kaymadan kalktı: DOKUNUŞ — moddan çık.
                         // (İlk parmak kalkarken ACTION_POINTER_UP gelir, burada yakalanır.)
@@ -951,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
     // bir sonraki karede tamamlanıyor).
     private fun checkPendingDimensionRequest() {
         glSurfaceView.postDelayed({
-            if (!nativeLib.hasPendingDimensionRequest()) return@postDelayed
+            if (valueDialogOpen() || !nativeLib.hasPendingDimensionRequest()) return@postDelayed
             val defaultValue = nativeLib.getPendingDimensionDefaultValue()
             showDimensionValueDialog(defaultValue)
         }, 60)
@@ -1009,6 +1150,7 @@ class MainActivity : AppCompatActivity() {
         }
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         dialog.show()
+        valueDialog = dialog
         fields.firstOrNull { it.isEnabled }?.let { it.requestFocus(); it.selectAll() }
         return dialog
     }
@@ -1087,6 +1229,7 @@ class MainActivity : AppCompatActivity() {
         // mesafesi"…); ilgili şekiller native tarafta dialog açıkken vurgulanır
         // (2026-11-06 — aynı değerli iki ölçü "Değer Gir" başlığıyla ayırt edilemiyordu).
         val title = nativeLib.getPendingDimensionTitle().ifEmpty { getString(R.string.enter_value) }
+            .let { t -> tutorial?.suggestedValue?.let { getString(R.string.tutorial_type_value, t, it) } ?: t }
         // Ölçekle: varsayılan bağlı profili YERİNDE ölçekler (ölçülerle birlikte);
         // işaretlenirse eski davranış — dokunulan şeklin bağımsız kopyası.
         val isScale = nativeLib.isPendingScaleRequest()
@@ -1144,7 +1287,7 @@ class MainActivity : AppCompatActivity() {
     // değil — koordinatlar negatif/sıfır olabilir).
     private fun checkPendingFixedPointRequest() {
         glSurfaceView.postDelayed({
-            if (!nativeLib.hasPendingFixedPointRequest()) return@postDelayed
+            if (valueDialogOpen() || !nativeLib.hasPendingFixedPointRequest()) return@postDelayed
             val defaultX = nativeLib.getPendingFixedPointDefaultX()
             val defaultY = nativeLib.getPendingFixedPointDefaultY()
             showFixedPointDialog(defaultX, defaultY)
@@ -1336,6 +1479,7 @@ class MainActivity : AppCompatActivity() {
         currentMode = mode
         nativeLib.setMode(mode)
         syncToolHighlight()
+        updateToolHint()
         // setMode native tarafta HER ZAMAN seçimi temizler (setModeKeepSelection'ın
         // AKSİNE, o Kutu Seçimi'nin kendi geçişi için ayrı bir yol kullanıyor) — panel
         // de senkron gizlenir, bir sonraki dokunuşu (checkSelectedShapeInfo) beklemez.
@@ -1538,6 +1682,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 val toolPanels = listOf(shapeSelector, constraintSelector, dimensionSelector, editSelector)
                 when {
+                    tutorial != null -> leaveTutorial()
                     constraintListPanel.visibility == View.VISIBLE ->
                         constraintListPanel.visibility = View.GONE
                     toolPanels.any { it.visibility == View.VISIBLE } -> hidePanels()
@@ -1572,6 +1717,8 @@ class MainActivity : AppCompatActivity() {
         listOf(R.id.btnPoint, R.id.btnLine, R.id.btnArc, R.id.btnRing, R.id.btnRect, R.id.btnPolyline, R.id.btnPolygon, R.id.btnEllipse)
             .forEach { findViewById<ImageButton>(it).clearColorFilter() }
         activeBtn.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
+        activeShapeButton = activeBtn
+        updateToolHint()
     }
 
     // 2026-11-10 (20. teknik resim): eskiden şeridin BÜTÜN düğmeleri beyaza boyanıyordu —
@@ -1584,6 +1731,7 @@ class MainActivity : AppCompatActivity() {
         activeBtn.setColorFilter(ContextCompat.getColor(this, R.color.purple_500))
         activeToolButton = activeBtn
         activeToolMode = currentMode
+        updateToolHint()
     }
 
     private fun syncToolHighlight() {

@@ -70,7 +70,7 @@ class ProjectPickerActivity : AppCompatActivity() {
         emptyState = findViewById(R.id.emptyState)
         countLabel = findViewById(R.id.projectCount)
 
-        findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { showHelpDialog() }
+        findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { SketchDialogs.showHelp(this) { startTutorial() } }
         findViewById<ImageButton>(R.id.btnLanguage).setOnClickListener { AppLanguage.showPicker(this) }
 
         setupDraftCard()
@@ -88,22 +88,26 @@ class ProjectPickerActivity : AppCompatActivity() {
     // Çizim ekranının hamburger menüsündeydi, 2026-09-03'te buraya taşındı (kullanıcı
     // isteği): uygulamayı ilk açan kişinin gördüğü ekran burası. İlk açılışta bir kez
     // kendiliğinden gösterilir; sonra başlıktaki "?" düğmesiyle her zaman açılabilir.
+    // 2026-12-16: aynı rehber çizim ekranının ≡ menüsünde de var (test kullanıcıları
+    // açıklamayı yetersiz buldu). İlk açılışta uzun metin yerine rehberli ilk çizim (Tutorial)
+    // ÖNERİLİR; bayrak adı değişti, güncelleyenler de öneriyi bir kez görür.
     // Bayrak, ProjectStore'un kullandığı AYNI SharedPreferences dosyasında.
 
     private fun maybeShowHelpOnFirstLaunch() {
         val prefs = getSharedPreferences("SimpleSketchPrefs", MODE_PRIVATE)
-        if (prefs.getBoolean("has_seen_onboarding", false)) return
-        showHelpDialog()
-        prefs.edit().putBoolean("has_seen_onboarding", true).apply()
-    }
-
-    private fun showHelpDialog() {
+        if (prefs.getBoolean(KEY_HELP_SEEN, false)) return
         SketchDialogs.builder(this)
-            .setTitle(R.string.help_title)
-            .setMessage(R.string.help_message)
-            .setPositiveButton(R.string.help_ok, null)
+            .setTitle(R.string.tutorial_offer_title)
+            .setMessage(R.string.tutorial_offer_message)
+            .setNegativeButton(R.string.tutorial_offer_later, null)
+            .setPositiveButton(R.string.tutorial_offer_start) { _, _ -> startTutorial() }
+            // Gösterince değil KAPATINCA: ekran döner/dil değişirse etkinlik yeniden kurulur, öneri kaybolmasın.
+            .setOnDismissListener { prefs.edit().putBoolean(KEY_HELP_SEEN, true).apply() }
             .show()
     }
+
+    private fun startTutorial() = startActivity(
+        Intent(this, MainActivity::class.java).putExtra(ProjectStore.EXTRA_TUTORIAL, true))
 
     override fun onResume() {
         super.onResume()
@@ -359,6 +363,7 @@ class ProjectPickerActivity : AppCompatActivity() {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private companion object {
+        const val KEY_HELP_SEEN = "has_seen_tutorial_offer"
         const val STATE_PENDING_URI = "pending_rename_uri"
         const val STATE_PENDING_NAME = "pending_rename_name"
     }

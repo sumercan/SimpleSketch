@@ -648,6 +648,18 @@ Java_com_ms_simplesketch_NativeLib_setGridEnabled(JNIEnv *env, jobject thiz, jbo
 }
 
 extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_ms_simplesketch_NativeLib_getRulerView(JNIEnv *env, jobject thiz, jdoubleArray out) {
+    double v[4];
+    {
+        SceneLock lock(sceneMutex());
+        if (g_renderer == nullptr || !g_renderer->getRulerView(v)) return JNI_FALSE;
+    }
+    env->SetDoubleArrayRegion(out, 0, 4, v);
+    return JNI_TRUE;
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setOrthoEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
     SceneLock lock(sceneMutex());

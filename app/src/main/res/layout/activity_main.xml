@@ -11,23 +11,75 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"/>
 
-    <!-- Özellikler paneli: TAM OLARAK bir şekil seçiliyken otomatik belirir (salt-okunur
-         koordinat bilgisi, bkz. MainActivity::checkSelectedShapeInfo). Dokunuşları
-         ENGELLEMEMESİ için clickable/focusable=false. -->
-    <TextView
-        android:id="@+id/propertiesPanel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_margin="12dp"
-        android:background="#CC000000"
-        android:textColor="@color/white"
-        android:textSize="13sp"
-        android:padding="8dp"
+    <!-- Kenar cetveli: tuvalle aynı boyutta, dokunuşları geçirir (bkz. RulerView) -->
+    <com.ms.simplesketch.RulerView
+        android:id="@+id/rulerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:clickable="false"
         android:focusable="false"
-        android:importantForAccessibility="no"
-        android:visibility="gone"/>
+        android:importantForAccessibility="no"/>
+
+    <!-- Üst katman: araç ipucu satırı + altında Özellikler paneli. Kendisi dokunuşları
+         geçirir; yalnız ipucunun × düğmesi dokunulabilir. -->
+    <LinearLayout
+        android:id="@+id/topOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:orientation="vertical">
+
+        <!-- Seçili aracın ne beklediği (bkz. MainActivity::updateToolHint) -->
+        <LinearLayout
+            android:id="@+id/toolHintBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#E61E2833"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvToolHint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:accessibilityLiveRegion="polite"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="8dp"
+                android:textColor="@color/sketch_text"
+                android:textSize="15sp"/>
+
+            <ImageButton
+                android:id="@+id/btnToolHintClose"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/hint_close"
+                android:src="@drawable/ic_close"
+                app:tint="@color/sketch_text_muted"/>
+        </LinearLayout>
+
+        <!-- Özellikler paneli: TAM OLARAK bir şekil seçiliyken otomatik belirir (salt-okunur
+             koordinat bilgisi, bkz. MainActivity::checkSelectedShapeInfo). Dokunuşları
+             ENGELLEMEMESİ için clickable/focusable=false. -->
+        <TextView
+            android:id="@+id/propertiesPanel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_margin="12dp"
+            android:background="#CC000000"
+            android:textColor="@color/white"
+            android:textSize="13sp"
+            android:padding="8dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:visibility="gone"/>
+    </LinearLayout>
 
     <com.google.android.material.bottomappbar.BottomAppBar
         android:id="@+id/bottomAppBar"

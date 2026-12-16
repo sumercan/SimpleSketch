@@ -1,0 +1,7 @@
+• Deneyerek öğren: 1 dakikalık rehberle ilk çizimini yap.
+• Hareketler: çizme, yakınlaştırma ve ölçü değiştirmeyi gösteren animasyonlu kartlar.
+• Araç ipuçları: seçtiğin aracın nasıl kullanıldığı ekranın üstünde yazar.
+• Çizim alanının kenarlarında cetvel.
+• Hakkında sayfası ve iletişim adresi.
+• Uygulama artık hep dikey ekranda çalışır.
+• Düzeltme: ölçü verdikten sonra klavye ve eski ölçü ekranda kalabiliyordu.

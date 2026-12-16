@@ -19,5 +19,6 @@
     <color name="sketch_grip">#FFFFC46B</color>
     <color name="sketch_text">#FFE6EDF3</color>
     <color name="sketch_text_muted">#FF8B9AA8</color>
+    <color name="sketch_success">#FF6BDC8C</color>
     <color name="sketch_danger">#FFFF6B6B</color>
 </resources>
