@@ -81,7 +81,7 @@ void GLESRenderer::setupAxes() {
 
 void GLESRenderer::drawAxes() {
     AxisAndGridRenderer::draw(shaderProgram, axisVAO, originVAO,
-                              axisXSelected, axisYSelected, originSelected);
+                              axisXSelected, axisYSelected, originSelected, unitsToPixels, globalThickness);
 }
 
 // Kutu Seçimi'nin canlı önizleme çerçevesi — DrawingManager::drawSnapIndicator ile AYNI
@@ -209,7 +209,7 @@ void GLESRenderer::resetView() {
     updateViewMatrix();
 }
 
-bool GLESRenderer::getRulerView(double out[4]) const {
+bool GLESRenderer::getRulerView(double out[5]) const {
     if (viewWidth <= 0.f || viewHeight <= 0.f || screenWidth <= 0.f || screenHeight <= 0.f) return false;
     // screenToWorld'ün tersi, dünya (0,0) için.
     const double pxPerUnit = (double)screenWidth / viewWidth * zoomLevel;
@@ -217,6 +217,7 @@ bool GLESRenderer::getRulerView(double out[4]) const {
     out[1] = screenWidth  * 0.5 - cameraPos.x * pxPerUnit;
     out[2] = screenHeight * 0.5 + cameraPos.y * pxPerUnit;
     out[3] = SnapManager::computeGridSpacing(zoomLevel);
+    out[4] = (zoomLevel == 1.f && cameraPos.x == 0.f && cameraPos.y == 0.f) ? 1.0 : 0.0;   // yeni çizimin ilk görünümü
     return true;
 }
 
@@ -448,6 +449,10 @@ void GLESRenderer::handleTouch(int action, float x, float y) {
             ModeDispatcher::handleBoxSelectMode(this, action, worldX, worldY);
             break;
     }
+}
+
+bool GLESRenderer::isTouchOnEmptyCanvas() const {
+    return currentMode == SELECT && inputHandler && inputHandler->panning();
 }
 
 void GLESRenderer::cancelActiveGesture() {

@@ -89,6 +89,8 @@ public:
     // koordinatın mutlak hatası ~3e-5 birim, zoom 50'de 0.01 pikselin altında.
     const float MAX_ZOOM = 50.0f;
 
+    bool panning() const { return isPanning; }
+
 private:
     ShapeBox* box;
     bool isPanning = false;

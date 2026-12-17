@@ -1,0 +1,8 @@
+• Sade menü: Snap, Izgara, Cetvel, Ortho ve Ekrana Sığdır artık Görünüm düğmesinde.
+• Geri al, ileri al, sil: boş alana basılı tut.
+• Yardımcı Mod çizim araçlarının başında. Çiz'e basınca nokta aracı kendiliğinden seçilmez.
+• Yeni alıştırma: yardımcı araçlar.
+• Yeni çizimde X ve Y eksen adları; koordinatlar renkli.
+• Düzeltme: şekle yalnızca dokunmak geri almaya boş adım ekliyordu.
+• Eksen çizgileri daha net.
+• Hakkında: açık kaynak lisansları.

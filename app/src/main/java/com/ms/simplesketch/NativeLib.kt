@@ -61,7 +61,14 @@ class NativeLib {
     external fun setAllConstraintsHidden(hidden: Boolean)
     external fun removeConstraintAt(kind: Char, index: Int): Boolean
     external fun selectShapesOfConstraint(kind: Char, index: Int)
-    external fun toggleConstructionSelected()
+    // SELECT modunda son iniş boş alana mı geldi (basılı tutma menüsü)
+    external fun isTouchOnEmptyCanvas(): Boolean
+    // 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var
+    external fun getEditState(): Int
+    // Seçili şekil yoksa hiçbir şey yapmaz ve false döner.
+    external fun toggleConstructionSelected(): Boolean
+    // Yardımcı mod: açıkken çizilen her şekil yardımcı (mavi) olur.
+    external fun setConstructionMode(on: Boolean)
     // Yardımcı (construction) geometriyi gizler/gösterir. Gizliyken çizilmez,
     // seçilemez ve snap hedefi olmaz — kısıtlamalar yürürlükte kalır.
     external fun setShowConstruction(show: Boolean)
@@ -69,7 +76,8 @@ class NativeLib {
     external fun setSnapTypes(pointSnap: Boolean, angleSnap: Boolean)
     external fun setGridEnabled(enabled: Boolean)
     external fun setOrthoEnabled(enabled: Boolean)
-    // Cetvel (RulerView) için o anki görünüm: [piksel/birim, orijin ekran x, orijin ekran y, ızgara aralığı].
+    // Cetvel (RulerView) için o anki görünüm: [piksel/birim, orijin ekran x, orijin ekran y, ızgara aralığı,
+    // ilk görünüm mü (1: hiç kaydırılmadı / yakınlaştırılmadı)].
     // Renderer ya da yüzey hazır değilse false. Yalnız okur (oturum kaydına yazılmaz).
     external fun getRulerView(out: DoubleArray): Boolean
     // Oturum kaydı (native storage/SessionRecorder): sahneyi değiştiren her çağrı bu dosyaya yazılır; masaüstünde
@@ -157,7 +165,7 @@ class MyGLRenderer(
         nativeLib.onSurfaceChanged(width, height)
     }
 
-    private val rulerState = DoubleArray(4)
+    private val rulerState = DoubleArray(5)
 
     override fun onDrawFrame(gl: GL10?) {
         nativeLib.onDrawFrame()

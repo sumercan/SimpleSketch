@@ -26,7 +26,8 @@ import kotlin.math.min
 object GestureGuide {
     internal enum class Kind(val text: Int) {
         DRAW(R.string.gesture_draw), ZOOM(R.string.gesture_zoom), PAN(R.string.gesture_pan),
-        EXIT_TOOL(R.string.gesture_exit_tool), EDIT_DIMENSION(R.string.gesture_edit_dimension),
+        EXIT_TOOL(R.string.gesture_exit_tool), EDIT_MENU(R.string.gesture_edit_menu),
+        EDIT_DIMENSION(R.string.gesture_edit_dimension),
         ICON_HELP(R.string.gesture_icon_help)
     }
 
@@ -150,6 +151,8 @@ internal class GestureView(context: Context) : View(context) {
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.sketch_bg) }
     private val lineIcon = ContextCompat.getDrawable(context, R.drawable.ic_line)!!.mutate()
     private val rectIcon = ContextCompat.getDrawable(context, R.drawable.ic_rect)!!.mutate()
+    private val menuIcons = listOf(R.drawable.ic_undo, R.drawable.ic_redo, R.drawable.ic_trash)
+        .map { ContextCompat.getDrawable(context, it)!!.mutate() }
     private val box = RectF()
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }   // cümle zaten altında
@@ -173,6 +176,7 @@ internal class GestureView(context: Context) : View(context) {
             GestureGuide.Kind.ZOOM -> zoom(canvas, w, h, t)
             GestureGuide.Kind.PAN -> pan(canvas, w, h, t)
             GestureGuide.Kind.EXIT_TOOL -> exitTool(canvas, w, h, t)
+            GestureGuide.Kind.EDIT_MENU -> editMenu(canvas, w, h, t)
             GestureGuide.Kind.EDIT_DIMENSION -> editDimension(canvas, w, h, t)
             GestureGuide.Kind.ICON_HELP -> iconHelp(canvas, w, h, t)
         }
@@ -224,6 +228,23 @@ internal class GestureView(context: Context) : View(context) {
         val down = t in 0.35f..0.45f
         finger.draw(c, w / 2 - 30 * dp, h * 0.36f, down, alpha)
         finger.draw(c, w / 2 + 30 * dp, h * 0.28f, down, alpha)
+    }
+
+    private fun editMenu(c: Canvas, w: Float, h: Float, t: Float) {
+        grid(c, w, h, w / 2, h / 2, 28 * dp)
+        val a = ramp(t, 0.38f, 0.45f) - ramp(t, 0.88f, 0.95f)
+        if (a > 0f) {
+            val cy = h * 0.32f
+            chip.alpha = (a * 255).toInt()
+            c.drawRoundRect(w / 2 - 84 * dp, cy - 26 * dp, w / 2 + 84 * dp, cy + 26 * dp, 14 * dp, 14 * dp, chip)
+            chip.alpha = 255
+            menuIcons.forEachIndexed { i, d ->
+                d.setTint(context.getColor(if (i == 2) R.color.sketch_danger else R.color.white))
+                d.alpha = (a * 255).toInt()
+                icon(c, d, w / 2 + (i - 1) * 54 * dp, cy)
+            }
+        }
+        finger.draw(c, w / 2, h * 0.72f, t in 0.12f..0.75f, 1f - ramp(t, 0.8f, 0.9f))
     }
 
     private fun editDimension(c: Canvas, w: Float, h: Float, t: Float) {

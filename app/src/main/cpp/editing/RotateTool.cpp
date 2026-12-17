@@ -149,7 +149,7 @@ bool RotateTool::rotateAt(ShapeBox* box, Shape* target, double pivotX, double pi
                           double stepDeg, int count) {
     if (!box || !target) return false;
     if (polarGrips(target).empty()) {
-        box->reportConstraintConflict(TR("Döndürme yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Rotate works only on points, lines, arcs and circles."));
+        box->reportConstraintConflict(TR("Döndürme yalnızca nokta, çizgi, yay ve daire için yapılabilir.", "Rotate works only on points, lines, arcs and circles."));
         return false;
     }
     if (count < 2) {

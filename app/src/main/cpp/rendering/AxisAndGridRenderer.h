@@ -11,7 +11,8 @@ public:
     static void setup(GLuint& axisVAO, GLuint& axisVBO, GLuint& originVAO, GLuint& originVBO);
 
     static void draw(GLuint shaderProgram, GLuint axisVAO, GLuint originVAO,
-                     bool axisXSelected, bool axisYSelected, bool originSelected);
+                     bool axisXSelected, bool axisYSelected, bool originSelected,
+                     float unitsToPixels, float shapeThickness);
 
     // Görünür dünya bölgesine (kamera + zoom'a göre) uyarlanan ızgara çizgileri.
     // Eksenlerin AKSİNE her karede yeniden üretilir (kamera hareket ettikçe/zoom

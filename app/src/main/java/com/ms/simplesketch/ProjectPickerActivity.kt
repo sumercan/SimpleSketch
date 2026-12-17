@@ -70,7 +70,7 @@ class ProjectPickerActivity : AppCompatActivity() {
         emptyState = findViewById(R.id.emptyState)
         countLabel = findViewById(R.id.projectCount)
 
-        findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { SketchDialogs.showHelp(this) { startTutorial() } }
+        findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { SketchDialogs.showHelp(this, ::startTutorial) }
         findViewById<ImageButton>(R.id.btnLanguage).setOnClickListener { AppLanguage.showPicker(this) }
 
         setupDraftCard()
@@ -100,14 +100,15 @@ class ProjectPickerActivity : AppCompatActivity() {
             .setTitle(R.string.tutorial_offer_title)
             .setMessage(R.string.tutorial_offer_message)
             .setNegativeButton(R.string.tutorial_offer_later, null)
-            .setPositiveButton(R.string.tutorial_offer_start) { _, _ -> startTutorial() }
+            .setPositiveButton(R.string.tutorial_offer_start) { _, _ -> startTutorial(tools = false) }
             // Gösterince değil KAPATINCA: ekran döner/dil değişirse etkinlik yeniden kurulur, öneri kaybolmasın.
             .setOnDismissListener { prefs.edit().putBoolean(KEY_HELP_SEEN, true).apply() }
             .show()
     }
 
-    private fun startTutorial() = startActivity(
-        Intent(this, MainActivity::class.java).putExtra(ProjectStore.EXTRA_TUTORIAL, true))
+    private fun startTutorial(tools: Boolean) = startActivity(
+        Intent(this, MainActivity::class.java).putExtra(ProjectStore.EXTRA_TUTORIAL, true)
+            .putExtra(ProjectStore.EXTRA_TUTORIAL_TOOLS, tools))
 
     override fun onResume() {
         super.onResume()

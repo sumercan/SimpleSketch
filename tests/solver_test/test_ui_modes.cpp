@@ -33,6 +33,69 @@ static void test_ui_draw_line_rect_circle() {
     s.sceneOk("UI çizim");
 }
 
+// Yardımcı mod (1.2.0): açıkken her araç yardımcı şekil üretir; kapanınca normale döner; tek geri alma adımı.
+static void test_ui_construction_mode() {
+    printf("test_ui_construction_mode\n");
+    ShapeBox box; UiSession s(box);
+    Line* plain = s.drawLine(-60, 60, -20, 60);
+    check(plain && !plain->isConstruction, "Yardımcı mod kapalı: çizgi normal");
+    s.u.r.setConstructionMode(true);
+    const DrawShape tools[] = {SHAPE_POINT, SHAPE_LINE, SHAPE_RING, SHAPE_RECT, SHAPE_POLYLINE, SHAPE_POLYGON, SHAPE_ELLIPSE};
+    double y = 40;
+    for (DrawShape t : tools) {
+        const size_t n = box.shapes.size();
+        s.setMode(DRAW); s.u.r.setDrawShape(t); s.frame();
+        s.drag(-40, y, -22, y - 11);
+        bool all = box.shapes.size() > n;
+        for (size_t i = n; i < box.shapes.size(); ++i) all = all && box.shapes[i]->isConstruction;
+        check(all, "Yardımcı mod açık: araç " + std::to_string((int)t) + " yardımcı şekil üretti");
+        y -= 18;
+    }
+    check(!box.shapes.front()->isConstruction, "Önceden çizilen çizgi normal kaldı");
+    const size_t full = box.shapes.size();
+    const std::string saved = box.save();
+    box.undo(); s.u.r.onSceneReplaced(); s.frame();
+    check(box.shapes.size() == full - 1, "Yardımcı elips tek geri alma adımı");
+    box.redo(); s.u.r.onSceneReplaced(); s.frame();
+    check(box.save() == saved && box.shapes.back()->isConstruction, "Yinele: elips yine yardımcı");
+    s.u.r.setConstructionMode(false);
+    Line* again = s.drawLine(20, 60, 60, 60);
+    check(again && !again->isConstruction, "Yardımcı mod kapandı: çizgi normal");
+}
+
+// Basılı tutma menüsü yalnız boş alanda açılır ve boş alana inmek seçimi korur (yoksa Seçileni Sil hiç görünmezdi).
+static void test_ui_empty_canvas_touch_keeps_selection() {
+    printf("test_ui_empty_canvas_touch_keeps_selection\n");
+    ShapeBox box; UiSession s(box);
+    Line* l = s.drawLine(-60, 60, -20, 60);
+    s.u.ev(ACTION_DOWN, 40, -50); check(!s.u.r.isTouchOnEmptyCanvas(), "Çizim modunda boş alan sayılmaz");
+    s.u.r.cancelActiveGesture(); s.setMode(SELECT);
+    s.tap(-40, 60); check(l && l->isSelected(), "Çizgi seçildi");
+    s.u.ev(ACTION_DOWN, 40, -50);
+    check(s.u.r.isTouchOnEmptyCanvas(), "SELECT: boş alan"); check(l->isSelected(), "Boş alana inmek seçimi korur");
+    s.u.r.cancelActiveGesture(); check(!s.u.r.isTouchOnEmptyCanvas(), "İptal sonrası kaydırma yok");
+    s.u.ev(ACTION_UP, 40, -50); s.frame(); check(l->isSelected(), "Parmak kalkınca seçim sürüyor");
+    s.u.ev(ACTION_DOWN, -30, 60); check(!s.u.r.isTouchOnEmptyCanvas(), "SELECT: şeklin üstü boş alan değil");
+    s.u.ev(ACTION_UP, -30, 60); s.frame();
+}
+
+static void test_ui_still_press_adds_no_undo_step() {
+    printf("test_ui_still_press_adds_no_undo_step\n");
+    ShapeBox box; UiSession s(box);
+    s.drawLine(-60, -40, 20, 20); s.u.r.setSnapEnabled(true); s.drawLine(20, 20, 60, -40);
+    s.setMode(SELECT);
+    const size_t n = box.history.undoStack.size(); const std::string before = box.save();
+    const float x = 44.4f, y = -16.7f;
+    s.u.ev(ACTION_DOWN, x, y); s.frame();
+    for (float d : {0.0f, 0.0f, 0.2f, -0.2f}) { s.u.ev(ACTION_MOVE, x + d, y); s.frame(); }
+    s.u.ev(ACTION_UP, x, y); s.frame();
+    check(box.save() == before, "Basılı tutup seçmek (titreyen parmakla bile) hiçbir şeyi oynatmaz");
+    check(box.history.undoStack.size() == n, "Seçmek geri alma adımı eklemez");
+    s.u.ev(ACTION_DOWN, x, y); s.frame();
+    s.u.ev(ACTION_MOVE, x + 20, y); s.frame(); s.u.ev(ACTION_UP, x + 20, y); s.frame();
+    check(box.save() != before && box.history.undoStack.size() == n + 1, "Gerçek sürükleme taşır ve TEK adım yazar");
+}
+
 static void test_ui_geometric_constraint_modes() {
     printf("test_ui_geometric_constraint_modes\n");
     ShapeBox box; UiSession s(box);
@@ -1286,12 +1349,14 @@ static void test_ui_arc_self_angle_keeps_bound_end() {
 static void test_ruler_view_matches_touch_mapping() {
     std::printf("test_ruler_view_matches_touch_mapping\n");
     ShapeBox box; UiSession s(box);
-    double v[4];
+    double v[5];
+    check(s.u.r.getRulerView(v) && v[4] == 1.0, "Yeni cizim: ilk gorunum (eksen adlari gorunur)");
     check(s.u.r.getRulerView(v) && std::fabs(v[0] - 5.4) < 1e-6 && std::fabs(v[1] - 540) < 1e-6 && std::fabs(v[2] - 1000) < 1e-6,
           "varsayilan gorunum: 5.4 px/birim, orijin ekran ortasinda");
     check(v[3] == SnapManager::computeGridSpacing(1.0), "rakamli aralik izgara araligiyla ayni");
     s.u.r.handleZoom(200.f, 300.f, 2.5f); s.frame();
     check(s.u.r.getRulerView(v) && std::fabs(v[0] - 13.5) < 1e-4, "2.5 kat yakinlasinca olcek 13.5 px/birim");
+    check(v[4] == 0.0, "Yakinlastirinca ilk gorunum degil (eksen adlari gizlenir)");
     s.setMode(DRAW); s.u.r.setDrawShape(SHAPE_LINE); s.frame();
     const float px[2] = {310.f, 820.f}, py[2] = {450.f, 1370.f};
     s.u.r.handleTouch(ACTION_DOWN, px[0], py[0]); s.frame();
@@ -1310,6 +1375,9 @@ void register_ui_modes() {
     RUN(test_fuzz_found_point_on_shape_group_premove_plateau);
     RUN(test_delete_edge_keeps_corner_distance);
     RUN(test_ui_draw_line_rect_circle);
+    RUN(test_ui_construction_mode);
+    RUN(test_ui_empty_canvas_touch_keeps_selection);
+    RUN(test_ui_still_press_adds_no_undo_step);
     RUN(test_ui_geometric_constraint_modes);
     RUN(test_ui_length_and_distance_dialogs);
     RUN(test_ui_dialog_cancel_leaves_scene_unchanged);

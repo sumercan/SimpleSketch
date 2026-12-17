@@ -231,6 +231,8 @@ object ProjectStore {
 
     /** MainActivity intent'i: rehberli ilk çizim ("Deneyerek öğren", bkz. Tutorial). Hiçbir yere kaydetmez. */
     const val EXTRA_TUTORIAL = "tutorial"
+    /** EXTRA_TUTORIAL ile: ilk çizim yerine "Yardımcı araçlar" alıştırması (bkz. ToolsTutorial). */
+    const val EXTRA_TUTORIAL_TOOLS = "tutorial_tools"
     /** Rehber bitince geri açılacak çizimin intent'i (çizim ekranından başlatıldıysa). */
     const val EXTRA_TUTORIAL_RETURN = "tutorial_return"
 

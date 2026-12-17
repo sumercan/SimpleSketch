@@ -105,7 +105,7 @@ public:
     void resetView();
     // Kenar cetveli için: [piksel/birim, orijin ekran x, orijin ekran y, ızgara aralığı (birim)].
     // Yüzey boyutu henüz bilinmiyorsa false. Yalnız okur.
-    bool getRulerView(double out[4]) const;
+    bool getRulerView(double out[5]) const;
     // clearSelections=false SADECE Kutu Seçimi'nin kendi-kendine SELECT'e dönüşü için var
     // (2026-08-25: setMode'un HER ZAMAN box->clearAllSelections() çağırması, kutu seçiminin
     // AZ ÖNCE seçtiği şekilleri, dönüş anında SESSİZCE siliyordu — kullanıcı "hiçbir şey
@@ -124,6 +124,8 @@ public:
     void setDrawShape(DrawShape shape);
     void setPolygonSides(int sides);
     bool getLastTouchWasMiss() const { return lastTouchWasMiss; }
+    // SELECT modunda parmak GERÇEKTEN boş alana mı indi (şekil / eksen / orijin değil → görünüm kaydırma)?
+    bool isTouchOnEmptyCanvas() const;
     void setSnapEnabled(bool enabled)   { drawingManager->snapManager.setEnabled(enabled); }
     void setSnapTypes(bool ps, bool as) { drawingManager->snapManager.setPointSnap(ps);
                                           drawingManager->snapManager.setAngleSnap(as); }
@@ -137,6 +139,7 @@ public:
     // Ortho: çizim sırasında ikinci nokta yatay/dikey (90° adım) kilitlenir — saf
     // snap-katmanı etkisi, ayrı bir render bileşeni yok (magenta crosshair yeterli
     // görsel geri bildirim, bkz. DrawingManager::drawSnapIndicator).
+    void setConstructionMode(bool on) { drawingManager->setConstructionMode(on); }
     void setOrthoEnabled(bool enabled) { drawingManager->snapManager.setOrthoMode(enabled); }
     // Kısıtlama çözücüsü çelişki tespit ettiyse mesajı döndürür (yoksa boş string).
     // sahne kilidiyle (SceneLock) korunur — GL thread dışından çağrılabilir.

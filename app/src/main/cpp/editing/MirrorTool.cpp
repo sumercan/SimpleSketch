@@ -272,7 +272,7 @@ bool MirrorTool::mirrorOne(ShapeBox* box, Shape* target, Shape* axisLine, Coinci
         if (!box->create_ring(ncx, ncy, ring->radius, ring->thickness, ring->segments,
                               ring->r, ring->g, ring->b)) return false;
     } else {
-        box->reportConstraintConflict(TR("Yansıtma yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Mirror works only on points, lines, arcs and circles."));
+        box->reportConstraintConflict(TR("Yansıtma yalnızca nokta, çizgi, yay ve daire için yapılabilir.", "Mirror works only on points, lines, arcs and circles."));
         return false;
     }
 

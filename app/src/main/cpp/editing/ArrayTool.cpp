@@ -418,7 +418,7 @@ bool ArrayTool::arrayAt(ShapeBox* box, Shape* target, double dx, double dy, int 
             if (!copy) {
                 for (auto& r : inst) for (size_t i = 1; i < r.size(); ++i) MirrorTool::discardShape(box, r[i]);
                 for (size_t i = 1; i < row.size(); ++i) MirrorTool::discardShape(box, row[i]);
-                box->reportConstraintConflict(TR("Dizi yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Array works only on points, lines, arcs and circles."));
+                box->reportConstraintConflict(TR("Dizi yalnızca nokta, çizgi, yay ve daire için yapılabilir.", "Array works only on points, lines, arcs and circles."));
                 return false;
             }
             copy->isConstruction = part.shape->isConstruction;   // bkz. OffsetTool

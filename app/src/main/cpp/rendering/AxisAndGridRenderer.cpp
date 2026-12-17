@@ -1,5 +1,6 @@
 #include "AxisAndGridRenderer.h"
 #include "../snap/SnapManager.h"
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -16,12 +17,16 @@ void AxisAndGridRenderer::setup(GLuint& axisVAO, GLuint& axisVBO,
     // birim sığar; 1e5 her zaman ekran dışına taşar. Eksenler tam eksen hizalı olduğundan
     // büyük koordinatın float hatası yalnızca uç noktayı (ekran dışı) etkiler.
     const float E = 100000.0f;
-    // Format: x, y, z,  r, g, b,  nx, ny
+    // Format: x, y, z,  r, g, b,  nx, ny — her eksen bir şerit (GL_TRIANGLE_STRIP), kalınlığı draw() verir.
     float axisVerts[] = {
-        -E, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,  0.0f, 0.0f,  // X ekseni başlangıç (kırmızı)
-         E, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,  0.0f, 0.0f,  // X ekseni bitiş
-        0.0f, -E, 0.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f,  // Y ekseni başlangıç (yeşil)
-        0.0f,  E, 0.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f,  // Y ekseni bitiş
+        -E, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,  0.0f, -1.0f,  // X ekseni (kırmızı)
+        -E, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,  0.0f,  1.0f,
+         E, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,  0.0f, -1.0f,
+         E, 0.0f, 0.0f,  1.0f, 0.0f, 0.0f,  0.0f,  1.0f,
+        0.0f, -E, 0.0f,  0.0f, 1.0f, 0.0f, -1.0f,  0.0f,  // Y ekseni (yeşil)
+        0.0f, -E, 0.0f,  0.0f, 1.0f, 0.0f,  1.0f,  0.0f,
+        0.0f,  E, 0.0f,  0.0f, 1.0f, 0.0f, -1.0f,  0.0f,
+        0.0f,  E, 0.0f,  0.0f, 1.0f, 0.0f,  1.0f,  0.0f,
     };
     glGenVertexArrays(1, &axisVAO);
     glGenBuffers(1, &axisVBO);
@@ -54,7 +59,13 @@ void AxisAndGridRenderer::setup(GLuint& axisVAO, GLuint& axisVBO,
 }
 
 void AxisAndGridRenderer::draw(GLuint shaderProgram, GLuint axisVAO, GLuint originVAO,
-                               bool axisXSelected, bool axisYSelected, bool originSelected) {
+                               bool axisXSelected, bool axisYSelected, bool originSelected,
+                               float unitsToPixels, float shapeThickness) {
+    // TAM SAYI piksel, en az 2 (2026-12-18, telefondaki bildirim): 1440 piksellik panel 1080 ayarında çalışırken sistem
+    // görüntüyü büyütüyor; 1 piksellik çizgi konumuna göre iki piksele bölünüp kaydırdıkça soluyordu.
+    const float px = std::max(2.0f, std::round(0.37f * unitsToPixels));
+    const GLint uThickness = glGetUniformLocation(shaderProgram, "uThickness");
+    glUniform1f(uThickness, unitsToPixels > 0.0f ? px / unitsToPixels : shapeThickness);
     glUniform1i(glGetUniformLocation(shaderProgram, "isPoint"), 0);
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsConstrained"), 0);
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsConstruction"), 0);
@@ -64,10 +75,11 @@ void AxisAndGridRenderer::draw(GLuint shaderProgram, GLuint axisVAO, GLuint orig
     glBindVertexArray(axisVAO);
 
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsSelected"), axisXSelected ? 1 : 0);
-    glDrawArrays(GL_LINES, 0, 2); // X ekseni
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); // X ekseni
 
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsSelected"), axisYSelected ? 1 : 0);
-    glDrawArrays(GL_LINES, 2, 2); // Y ekseni
+    glDrawArrays(GL_TRIANGLE_STRIP, 4, 4); // Y ekseni
+    glUniform1f(uThickness, shapeThickness);     // orijin noktası ve şekiller kendi kalınlığında
 
     glBindVertexArray(0);
 

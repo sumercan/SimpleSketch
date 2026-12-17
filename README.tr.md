@@ -41,7 +41,7 @@ gizli). Görüntüler İngilizce arayüzle alındı.
 - **Canlı çözüm:** seyrek Jacobian'lı, global bir Levenberg–Marquardt çözücüsü.
   Kısıtlı bir çizimi sürüklemek onu gerçek bir mekanizma gibi hareket ettirir
   (dört çubuk, krank, sürgü). Çizim tam kısıtlı olduğunda bunu gösterir.
-- **Snap, ortho ve ızgara**, geri al / yinele, otomatik kayıtlı birden çok proje.
+- **Snap, ortho ve ızgara**, geri al / ileri al, otomatik kayıtlı birden çok proje.
 - **DXF dışa aktarma** (R12). Bağımsız bir okuyucuyla ([ezdxf](https://ezdxf.mozman.net/))
   doğrulandı: koordinatlar bit bit aynı geri okunur, dışa aktarma hiçbir kısıtı bozmaz.
 - **Gizliliğe saygılı hata raporu:** sunucu, internet izni ya da analiz SDK'sı yok.

@@ -194,6 +194,9 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
     }
     else if (action == 2) { // ACTION_MOVE
         if (!downMoved && std::hypot(worldX - downX, worldY - downY) > 0.5f * downTol) { downMoved = true; pickCycleValid = false; }
+        // Seçmek OYNATMAZ (2026-12-17): eşik aşılmadan sürükleme başlamaz. Eskiden kıpırdamayan parmak bile çözücüyü
+        // çalıştırıp 1e-15'lik artıkla geçmişe görünmez bir geri alma adımı yazıyor, titreyen parmak şekli kaydırıyordu.
+        if (!downMoved) return;
         if (multiDragActive) {
             // GERÇEK öteleme (GL çağrıları içerir) BURADA YAPILMAZ — dokunma thread'inde
             // EGL context YOK. Sadece delta biriktirilir; asıl iş GL thread'inde

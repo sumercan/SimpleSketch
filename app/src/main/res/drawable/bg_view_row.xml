@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#334DD0E1">
+    <item>
+        <selector>
+            <item android:state_selected="true">
+                <color android:color="@color/sketch_accent_dim"/>
+            </item>
+            <item>
+                <color android:color="@android:color/transparent"/>
+            </item>
+        </selector>
+    </item>
+    <item android:id="@android:id/mask">
+        <color android:color="#FFFFFFFF"/>
+    </item>
+</ripple>

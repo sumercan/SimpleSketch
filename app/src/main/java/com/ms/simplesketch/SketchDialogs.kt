@@ -8,6 +8,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.widget.Toast
 import android.view.Gravity
 import android.view.View
@@ -15,6 +19,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.appcompat.widget.PopupMenu
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -38,15 +43,15 @@ object SketchDialogs {
 
     /**
      * "Nasıl Kullanılır": açılış ekranındaki "?" ve çizim ekranının ≡ menüsü. Uzun metin yerine iki seçenek
-     * (2026-12-16, kullanıcı kararı): rehberli ilk çizim ([Tutorial]) ve hareket kartları ([GestureGuide]).
+     * (2026-12-16, kullanıcı kararı): rehberli alıştırmalar ([Tutorial]) ve hareket kartları ([GestureGuide]).
      */
-    fun showHelp(context: Context, onLearn: () -> Unit) {
+    fun showHelp(context: Context, startTutorial: (tools: Boolean) -> Unit) {
         val builder = builder(context)
         val ctx = builder.context
         val dp = ctx.resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(12), px(16), 0) }
-        val dialog = builder.setTitle(R.string.help_title).setView(list)
+        val dialog = builder.setTitle(R.string.help_title).setView(android.widget.ScrollView(ctx).apply { addView(list) })
             .setNegativeButton(R.string.action_close, null).create()
         fun option(icon: Int, title: Int, subtitle: Int, action: () -> Unit) {
             val row = LinearLayout(ctx).apply {
@@ -73,7 +78,8 @@ object SketchDialogs {
             list.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = px(12) })
         }
-        option(R.drawable.ic_draw, R.string.help_learn, R.string.help_learn_sub, onLearn)
+        option(R.drawable.ic_draw, R.string.help_learn, R.string.help_learn_sub) { startTutorial(false) }
+        option(R.drawable.ic_view, R.string.help_tools, R.string.help_tools_sub) { startTutorial(true) }
         option(R.drawable.ic_gesture, R.string.help_gestures, R.string.help_gestures_sub) { GestureGuide.show(context) }
         option(R.drawable.ic_info, R.string.about_title, R.string.about_sub) { showAbout(context) }
         dialog.show()
@@ -105,12 +111,80 @@ object SketchDialogs {
                 setTextColor(ctx.getColor(R.color.sketch_accent))
                 setTextIsSelectable(true)
             })
+            addView(label(ctx, ctx.getString(R.string.about_licenses)).apply {
+                textSize = 16f
+                setTextColor(ctx.getColor(R.color.sketch_accent))
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = (56 * dp).toInt()
+                background = RippleDrawable(ColorStateList.valueOf(0x334DD0E1), null, GradientDrawable().apply { setColor(-1) })
+                setOnClickListener { showLicenses(context) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = pad / 2 })
         }
         builder.setTitle(R.string.about_title).setView(content)
             .setNegativeButton(R.string.action_close, null)
             .setPositiveButton(R.string.about_write) { _, _ -> mail() }
             .show()
     }
+
+    /**
+     * Açık kaynak lisansları: uygulamanın kendi lisansı + üçüncü taraf bildirimleri + GPL metni. Metinler depo
+     * kökündeki THIRD_PARTY_NOTICES.md ve LICENSE'tan derlemede assets/licenses'a kopyalanır (app/build.gradle.kts).
+     */
+    private fun showLicenses(context: Context) {
+        val builder = builder(context)
+        val ctx = builder.context
+        val pad = (24 * ctx.resources.displayMetrics.density).toInt()
+        fun asset(name: String) = ctx.assets.open("licenses/$name").bufferedReader().use { it.readText() }
+        // `kod` işaretleri yalnız bildirim dosyasında atılır; GPL metnindeki tırnaklar aynen kalmalı.
+        val notices = asset("THIRD_PARTY_NOTICES.md").replace(Regex("`([^`\n]+)`"), "$1")
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, 0, pad, pad / 2)
+            addView(label(ctx, ctx.getString(R.string.about_licenses_intro)))
+            addView(label(ctx, SOURCE_URL).apply {
+                setTextColor(ctx.getColor(R.color.sketch_accent))
+                setTextIsSelectable(true)
+            })
+            addView(label(ctx, licenseText(notices)).apply { textSize = 12f; setPadding(0, pad, 0, pad) })
+            addView(label(ctx, licenseText("## GNU General Public License v3.0\n\n" + asset("LICENSE"))).apply { textSize = 12f })
+        }
+        builder.setTitle(R.string.about_licenses)
+            .setView(ScrollView(ctx).apply { setPadding(0, pad / 2, 0, 0); addView(content) })
+            .setNegativeButton(R.string.action_close, null)
+            .show()
+    }
+
+    /** 80 sütuna kırılmış metni telefona uyarlar: paragraf satırları birleşir, "#" başlıkları kalın olur, ``` atılır. */
+    private fun licenseText(raw: String): CharSequence {
+        val out = SpannableStringBuilder()
+        var joinable = false // önceki satır bir paragrafın içinde mi
+        for (line in raw.lineSequence()) {
+            val text = line.trim()
+            when {
+                text.isEmpty() || text.startsWith("```") -> {
+                    if (joinable) out.append("\n\n")
+                    joinable = false
+                }
+                text.startsWith("#") -> {
+                    val start = out.length
+                    out.append(text.trimStart('#', ' '))
+                    out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    out.setSpan(RelativeSizeSpan(1.25f), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    out.append("\n\n")
+                    joinable = false
+                }
+                else -> {
+                    if (joinable) out.append(if (text.startsWith("- ")) "\n" else " ")
+                    out.append(text)
+                    joinable = true
+                }
+            }
+        }
+        return out
+    }
+
+    private const val SOURCE_URL = "https://github.com/sumercan/SimpleSketch"
 
     /** ≡ / ⋮ menüleri: koyu zemin + açık yazı (açılış ekranının PopupMenu stiliyle aynı). */
     fun popupMenu(context: Context, anchor: View): PopupMenu =

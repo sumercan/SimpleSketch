@@ -52,8 +52,11 @@ object IconHelp {
         R.string.panel_constraints to R.string.help_constraints,
         R.string.panel_dimensions to R.string.help_dimensions,
         R.string.constraint_list_title to R.string.help_constraint_list,
+        R.string.panel_view to R.string.help_view,
+        R.string.menu_zoom_fit to R.string.help_zoom_fit,
 
         // Çizim
+        R.string.tool_construction to R.string.help_construction,
         R.string.shape_point to R.string.help_point,
         R.string.shape_line to R.string.help_line,
         R.string.shape_arc to R.string.help_arc,
@@ -121,12 +124,12 @@ object IconHelp {
     }
 
     /**
-     * [root] altındaki açıklaması olan TÜM ImageButton'lara uzun basma baloncuğu bağlar.
+     * [root] altındaki açıklaması olan TÜM düğmelere (ImageButton, Görünüm kartının satırları) uzun basma baloncuğu bağlar.
      * Panel ikonları kodla eklendiği için tüm kurulumdan SONRA çağrılmalı.
      */
     @SuppressLint("ClickableViewAccessibility")   // dokunuşu TÜKETMİYOR, yalnızca izliyor
     fun attachAll(root: View) {
-        if (root is ImageButton) {
+        if (root is ImageButton || (root.isClickable && root.contentDescription != null)) {
             val text = textFor(root.context, root.contentDescription) ?: return
             root.setOnLongClickListener { show(it, text); true }
             root.setOnTouchListener { _, e ->

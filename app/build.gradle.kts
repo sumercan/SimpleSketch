@@ -27,8 +27,8 @@ android {
         targetSdk = 36
         // Play'e her yüklemede versionCode BİR artırılır (Play aynı ya da küçük kodu reddeder);
         // versionName kullanıcıya görünen sürüm (ana.ara.yama).
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Hata raporunda (BugReport.kt) hangi koddan derlendiği: kısa git hash'i; git yoksa / depo değilse "bilinmiyor".
@@ -112,6 +112,31 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+    }
+}
+
+// Lisans metinleri uygulamaya girer (Hakkında → Açık kaynak lisansları). Tek kaynak depo kökündeki dosyalar.
+abstract class CopyLicensesTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = outputDir.get().asFile.resolve("licenses").apply { mkdirs() }
+        sources.forEach { it.copyTo(dir.resolve(it.name), overwrite = true) }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<CopyLicensesTask>("copy${variant.name.replaceFirstChar { it.uppercase() }}Licenses") {
+            sources.from(rootProject.file("LICENSE"), rootProject.file("THIRD_PARTY_NOTICES.md"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, CopyLicensesTask::outputDir)
     }
 }
 

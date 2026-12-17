@@ -39,6 +39,8 @@ public:
     void drawPreview(GLuint shaderProgram);
     void setDrawShape(DrawShape shape);
     void setPolygonSides(int sides);
+    // Yardımcı mod (1.2.0): açıkken çizilen HER şekil yardımcı (isConstruction) doğar.
+    void setConstructionMode(bool on) { constructionMode = on; }
     // Oturum kaydı döndürmesi: hiçbir araçta yarım şekil, kuyrukta dokunuş, bekleyen snap hedefi yok
     // (çoklu çizgi zinciri araç değişince de sürdüğü için TÜM araçlara bakılır).
     bool idleForRecording() const;
@@ -54,6 +56,7 @@ public:
 private:
     ShapeBox* box;
     DrawShape currentDrawShape = SHAPE_LINE;
+    bool constructionMode = false;
 
     PointDrawTool pointTool;
     LineDrawTool lineTool;

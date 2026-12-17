@@ -46,7 +46,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
     if (!in) { R.error = "dosya açılamadı: " + path; return R; }
     int W = 1080, H = 2000;
     float vx = 0, vy = 0, vz = 1;
-    int snap = 0, ps = 1, as = 1, grid = 0, ortho = 0, cons = 1, mode = SELECT, shape = SHAPE_LINE, sides = 6;
+    int snap = 0, ps = 1, as = 1, grid = 0, ortho = 0, cons = 1, consMode = 0, mode = SELECT, shape = SHAPE_LINE, sides = 6;
     std::unique_ptr<GLESRenderer> r;
     auto makeRenderer = [&]() {
         if (r) r->setReady(false);
@@ -87,6 +87,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
             if (op == "SURFACE") { ss >> W >> H; continue; }
             if (op == "VIEW") { ss >> vx >> vy >> vz; continue; }
             if (op == "SET") { ss >> snap >> ps >> as >> grid >> ortho >> cons; continue; }
+            if (op == "CONSMODE") { ss >> consMode; continue; }
             if (op == "MODE") { ss >> mode; continue; }
             if (op == "SHAPE") { ss >> shape; continue; }
             if (op == "SIDES") { ss >> sides; continue; }
@@ -96,7 +97,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
                 makeRenderer(); surface(W, H);
                 r->setView(vx, vy, vz);
                 r->setSnapEnabled(snap); r->setSnapTypes(ps, as); r->setGridEnabled(grid); r->setOrthoEnabled(ortho);
-                box.setShowConstruction(cons);
+                box.setShowConstruction(cons); r->setConstructionMode(consMode != 0);
                 r->setDrawShape((DrawShape)shape); r->setPolygonSides(sides); r->setMode(mode);
                 r->onSceneReplaced();
                 inBody = true;
@@ -158,6 +159,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
         if (op == "UNDO") { box.undo(); r->onSceneReplaced(); continue; }
         if (op == "REDO") { box.redo(); r->onSceneReplaced(); continue; }
         if (op == "SHOWCONS") { int b; ss >> b; box.setShowConstruction(b != 0); continue; }
+        if (op == "CONSMODE") { int b; ss >> b; r->setConstructionMode(b != 0); continue; }
         if (op == "SNAP") { int b; ss >> b; r->setSnapEnabled(b != 0); continue; }
         if (op == "SNAPTYPES") { int a, b; ss >> a >> b; r->setSnapTypes(a != 0, b != 0); continue; }
         if (op == "GRID") { int b; ss >> b; r->setGridEnabled(b != 0); continue; }
@@ -265,11 +267,13 @@ static void test_replay_roundtrip() {
         R.setMode(POINT_ON_SHAPE); R.tap(25, 30); R.tap(-10, 58);
         R.setMode(SELECT); R.drag(-30, -20, -40, -35);
         R.undo();
+        SessionRecorder::event("CONSMODE %d", 1); R.s.u.r.setConstructionMode(true);
         R.setMode(DRAW); R.setShape(SHAPE_RING); R.drag(50, -60, 62, -60);
         recorded = box.save();
     }
     ShapeBox box;
     ReplayResult res = replayFile(path, box, false);
+    check(!box.shapes.empty() && box.shapes.back()->isConstruction, "Oynatma: yardımcı modda çizilen daire yardımcı");
     check(res.error.empty(), "Oynatma: dosya hatasız okundu " + res.error);
     check(res.frames > 20 && res.events > 40, "Oynatma: olaylar ve kareler okundu (" + std::to_string(res.events) + " olay, " +
           std::to_string(res.frames) + " kare)");

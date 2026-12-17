@@ -894,7 +894,7 @@ static std::string formatShapeInfo(Shape* s) {
             break;
         }
         case CAT_RING:
-            os << TR("Halka\nMerkez: (", "Circle\nCenter: (") << displayValue(d.ring.cx) << ", " << displayValue(d.ring.cy) << ")\n"
+            os << TR("Daire\nMerkez: (", "Circle\nCenter: (") << displayValue(d.ring.cx) << ", " << displayValue(d.ring.cy) << ")\n"
                << TR("Yarıçap: ", "Radius: ") << d.ring.radius;
             break;
         case CAT_ELLIPSE:

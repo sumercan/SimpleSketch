@@ -269,6 +269,8 @@ void DrawingManager::drawPreview(GLuint shaderProgram) {
             HistoryBatch batch(box->history);
             activeTool->drawPreview(shaderProgram, box);
             if (box->shapes.size() > before) {
+                if (constructionMode)
+                    for (size_t i = before; i < box->shapes.size(); ++i) box->shapes[i]->isConstruction = true;
                 if (!pendingSnaps.empty() || pendingOrtho)
                     if (ShapeRepository::applySnapConstraints(box, before, pendingSnaps, pendingOrtho) > 0) box->reloadGPU();
                 pendingSnaps.clear(); pendingOrtho = false;

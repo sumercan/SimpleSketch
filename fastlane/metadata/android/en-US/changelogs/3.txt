@@ -1,0 +1,8 @@
+• Simpler menu: Snap, Grid, Ruler, Ortho and Zoom to Fit are now under the View button.
+• Undo, redo, delete: press and hold an empty area.
+• Construction Mode is first in the drawing tools. Tapping Draw no longer selects the point tool.
+• New practice: helper tools.
+• X and Y axis names in a new drawing; colored coordinates.
+• Fixed: just touching a shape added an empty undo step.
+• Clearer axis lines.
+• About: open source licenses.

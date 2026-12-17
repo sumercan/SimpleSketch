@@ -196,7 +196,7 @@ bool OffsetTool::offsetAt(ShapeBox* box, Shape* target, double touchX, double to
     if (distance <= TrimTool::kTrimEps) return false;
     if (auto* ring = dynamic_cast<Ring*>(target)) return offsetRing(box, ring, touchX, touchY, distance);
     if (!isChainShape(target)) {
-        box->reportConstraintConflict(TR("Öteleme yalnızca çizgi, yay ve halka için yapılabilir.", "Offset works only on lines, arcs and circles."));
+        box->reportConstraintConflict(TR("Öteleme yalnızca çizgi, yay ve daire için yapılabilir.", "Offset works only on lines, arcs and circles."));
         return false;
     }
     const bool cons = target->isConstruction;

@@ -574,13 +574,45 @@ Java_com_ms_simplesketch_NativeLib_deleteSelected(JNIEnv *env, jobject thiz) {
 }
 
 extern "C"
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
+Java_com_ms_simplesketch_NativeLib_isTouchOnEmptyCanvas(JNIEnv *env, jobject thiz) {
+    SceneLock lock(sceneMutex());
+    return g_renderer != nullptr && g_renderer->isTouchOnEmptyCanvas() ? JNI_TRUE : JNI_FALSE;
+}
+
+// Basılı tutma menüsü: 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var.
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_ms_simplesketch_NativeLib_getEditState(JNIEnv *env, jobject thiz) {
+    SceneLock lock(sceneMutex());
+    ShapeBox* box = getShapeBox();
+    int state = (box->history.undoStack.size() > 1 ? 1 : 0) | (box->history.redoStack.empty() ? 0 : 2);
+    for (auto* s : box->shapes) if (s->isSelected()) { state |= 4; break; }
+    return state;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_com_ms_simplesketch_NativeLib_toggleConstructionSelected(JNIEnv *env, jobject thiz) {
     SceneLock lock(sceneMutex());
+    // Seçim yoksa false: çağıran (çizim şeridinin ilk düğmesi) o zaman çizim modunu değiştirir.
+    bool any = false;
+    for (auto* sh : getShapeBox()->shapes) any = any || sh->isSelected();
+    if (!any) return JNI_FALSE;
     REC("CONSTR");
     // Yalnızca bir bool bayrağı ters çevirir (render'da uniform ile okunur) —
     // geometri/VAO/VBO değişmediğinden deleteSelected'ın aksine reloadGPU GEREKMEZ.
     getShapeBox()->toggleConstructionSelected();
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_setConstructionMode(JNIEnv *env, jobject thiz, jboolean on) {
+    SceneLock lock(sceneMutex());
+    SessionRecorder::settings().consMode = on ? 1 : 0; REC("CONSMODE %d", on ? 1 : 0);
+    if (g_renderer == nullptr) return;
+    g_renderer->setConstructionMode(on);
 }
 
 extern "C"
@@ -650,12 +682,12 @@ Java_com_ms_simplesketch_NativeLib_setGridEnabled(JNIEnv *env, jobject thiz, jbo
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_ms_simplesketch_NativeLib_getRulerView(JNIEnv *env, jobject thiz, jdoubleArray out) {
-    double v[4];
+    double v[5];
     {
         SceneLock lock(sceneMutex());
         if (g_renderer == nullptr || !g_renderer->getRulerView(v)) return JNI_FALSE;
     }
-    env->SetDoubleArrayRegion(out, 0, 4, v);
+    env->SetDoubleArrayRegion(out, 0, 5, v);
     return JNI_TRUE;
 }
 

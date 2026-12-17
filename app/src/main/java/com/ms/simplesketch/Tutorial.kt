@@ -16,21 +16,17 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
-import org.json.JSONObject
-import java.math.BigDecimal
-import java.math.RoundingMode
-import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * "Deneyerek öğren": GERÇEK çizim ekranında rehberli ilk çizim (2026-12-16, kullanıcı kararı). Her seferinde tek görev;
- * kullanıcı görevi yapınca ✓ ve sonraki adım. MainActivity'yi [ProjectStore.EXTRA_TUTORIAL] ile açınca çalışır; o etkinlik
+ * GERÇEK çizim ekranında rehberli alıştırma (2026-12-16, kullanıcı kararı). Her seferinde tek görev; kullanıcı görevi
+ * yapınca ✓ ve sonraki adım. Adımlar alt sınıflarda: [FirstDrawingTutorial] (ilk çizim), [ToolsTutorial] (yardımcı araçlar). MainActivity'yi [ProjectStore.EXTRA_TUTORIAL] ile açınca çalışır; o etkinlik
  * hiçbir yere KAYDETMEZ (draftWritable=false, dosya yok), kullanıcının çizimine dokunmaz.
  *
  * Adımlar olaylarla değil DURUMLA izlenir ([tick]: araç modu + sahnenin JSON'u): kullanıcı boşa dokunup araçtan çıksa,
  * diyaloğu kapatsa da hedef kendiliğinden doğru düğmeye döner. Sıradaki hedef dışındaki düğmeler kapalıdır.
  */
-internal class Tutorial(private val host: Host) {
+internal abstract class Tutorial(protected val host: Host, private val stepCount: Int) {
 
     /** MainActivity'nin rehbere açtığı uçlar. */
     interface Host {
@@ -45,6 +41,18 @@ internal class Tutorial(private val host: Host) {
         val btnRect: View
         val btnDimension: View
         val btnDistance: View
+        val btnLine: View
+        val btnView: View
+        /** Görünüm kartının anahtar satırları; isSelected = açık. */
+        val rulerRow: View
+        val gridRow: View
+        val snapRow: View
+        val orthoRow: View
+        val viewCardOpen: Boolean
+        val editPopupOpen: Boolean
+        fun closeViewCard()
+        fun closeEditPopup()
+        fun startToolsTutorial()
         /** Rehber sürerken (hedef olmadıkça) kapalı duracak bütün düğmeler. */
         val allButtons: List<View>
         fun worldToScreen(x: Double, y: Double): PointF?
@@ -52,27 +60,27 @@ internal class Tutorial(private val host: Host) {
         fun finishTutorial()
     }
 
-    private class Edge(val horizontal: Boolean, val mx: Double, val my: Double, val y: Double, val index: Int)
-    private class Dim(val gcIndex: Int, val shapeIndex: Int, val value: Double)
-
-    private val ctx = host.context
-    private val dp = ctx.resources.displayMetrics.density
+    protected val ctx = host.context
+    protected val dp = ctx.resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
-    private val overlay = TutorialOverlay(ctx)
+    protected val overlay = TutorialOverlay(ctx)
     private val card = LinearLayout(ctx)
     private val stepText = TextView(ctx)
     private val skip = TextView(ctx)
     private val taskText = TextView(ctx)
 
-    private var step = 0
+    protected var step = 0
+        private set
+    private var finished = false
     private var celebrating = false
     /** Değer diyaloğunun başlığına eklenecek sayı: klavye açılınca kart ekrandan kayıyor, ne yazılacağı görünsün. */
     var suggestedValue: Int? = null
-        private set
-    private var valuesBefore: List<Double> = emptyList()
+        protected set
+    /** Basılı tutma menüsünde ([EditPopup]) bu adımda çalışan komutlar, NativeLib.getEditState bitleri; 0 = menü açılmaz. */
+    open val editCommands get() = 0
 
     private val ticker = object : Runnable {
-        override fun run() { tick(); handler.postDelayed(this, TICK_MS) }
+        override fun run() { tickIfActive(); handler.postDelayed(this, TICK_MS) }
     }
 
     @SuppressLint("SetTextI18n")
@@ -135,87 +143,51 @@ internal class Tutorial(private val host: Host) {
 
     // ── Durum izleme ────────────────────────────────────────────────────────
 
-    private fun tick() {
-        if (celebrating || step > LAST_STEP) return
-        val (edges, dims) = readScene() ?: return
-        when (step) {
-            0 -> if (rectangleArmed()) complete(R.string.tutorial_ok_tool) else askRectangleTool()
-            1 -> when {
-                edges.size >= 4 -> { host.exitTool(); complete(R.string.tutorial_ok_drawn) }
-                !rectangleArmed() -> askRectangleTool()
-                else -> { show(null, ctx.getString(R.string.tutorial_draw)); overlay.showDrag() }
-            }
-            2 -> if (dims.isNotEmpty()) complete(R.string.tutorial_ok_length)
-                 else askLength(edges.filter { it.horizontal }.minByOrNull { it.y }, R.string.tutorial_length_first)
-            3 -> {
-                val done = edges.filter { e -> dims.any { it.shapeIndex == e.index } }
-                if (done.any { it.horizontal } && done.any { !it.horizontal }) {
-                    valuesBefore = dims.map { it.value }
-                    complete(R.string.tutorial_ok_second)
-                } else {
-                    // İlk adımda hangi yön ölçülendiyse şimdi öbürü.
-                    val wantHorizontal = done.none { it.horizontal }
-                    askLength(edges.filter { it.horizontal == wantHorizontal }.minByOrNull { if (wantHorizontal) it.y else it.mx },
-                              if (wantHorizontal) R.string.tutorial_length_other else R.string.tutorial_length_second)
-                }
-            }
-            4 -> {
-                if (valuesBefore.isEmpty()) valuesBefore = dims.map { it.value }
-                if (dims.map { it.value } != valuesBefore) { complete(R.string.tutorial_ok_edited, 2600L); return }
-                val horizontal = edges.filter { it.horizontal }.map { it.index }
-                val dim = dims.firstOrNull { it.shapeIndex in horizontal } ?: dims.firstOrNull() ?: return
-                val target = if (abs(dim.value - 80.0) < 1e-6) 50 else 80
-                suggestedValue = target
-                if (host.mode != 3) host.exitTool()     // çift dokunma yalnız araç seçili değilken çalışır
-                show(null, ctx.getString(R.string.tutorial_edit, shortNumber(dim.value), target))
-                edges.firstOrNull { it.index == dim.shapeIndex }?.let { e -> findLabel(e, dim.gcIndex)?.let { overlay.showPoint(it, doubleTap = true) } }
-            }
-            5 -> {
-                step++      // son kart: artık izlenecek bir şey yok
-                // Dokunulacak tek yer "Bitir": menü burada çalışmaz, o yüzden gösterilmez de (kullanıcı geri bildirimi).
-                show(null, ctx.getString(R.string.tutorial_finish))
-                stepText.text = ""
-                skip.setText(R.string.tutorial_done)
-                skip.setTextColor(ctx.getColor(R.color.sketch_bg))
-                skip.setPadding((20 * dp).toInt(), 0, (20 * dp).toInt(), 0)
-                skip.background = GradientDrawable().apply {
-                    cornerRadius = 12 * dp
-                    setColor(ctx.getColor(R.color.sketch_accent))
-                }
-            }
+    /** Sahneye bakıp o anki görevi gösterir ya da [complete] ile geçer. Son adımdan sonra [finishCard]. */
+    protected abstract fun tick()
+
+    private fun tickIfActive() { if (!celebrating && !finished) tick() }
+
+    /** Son kart: artık izlenecek bir şey yok. Dokunulacak tek yer "Bitir" (ve varsa [next]): menü burada çalışmaz,
+     *  o yüzden gösterilmez de (kullanıcı geri bildirimi). */
+    protected fun finishCard(text: Int, next: Int? = null, onNext: () -> Unit = {}) {
+        finished = true
+        show(null, ctx.getString(text))
+        stepText.text = ""
+        skip.setText(R.string.tutorial_done)
+        if (next == null) { fill(skip); return }
+        card.addView(TextView(ctx).apply {
+            setText(next)
+            textSize = 16f
+            gravity = Gravity.CENTER
+            minHeight = (52 * dp).toInt()
+            fill(this)
+            setOnClickListener { onNext() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = (14 * dp).toInt() })
+    }
+
+    private fun fill(button: TextView) {
+        button.setTextColor(ctx.getColor(R.color.sketch_bg))
+        button.setPadding((20 * dp).toInt(), 0, (20 * dp).toInt(), 0)
+        button.background = GradientDrawable().apply {
+            cornerRadius = 12 * dp
+            setColor(ctx.getColor(R.color.sketch_accent))
         }
     }
 
-    private fun rectangleArmed() = host.mode == 2 && host.drawShape == RECTANGLE
-
-    private fun askRectangleTool() {
-        if (host.shapePanelOpen) show(host.btnRect, ctx.getString(R.string.tutorial_pick_rect))
-        else show(host.btnDraw, ctx.getString(R.string.tutorial_pick_draw))
-    }
-
-    private fun askLength(edge: Edge?, text: Int) {
-        when {
-            host.mode == MODE_LENGTH -> {
-                suggestedValue = if (step == 2) 50 else 30
-                show(null, ctx.getString(text))
-                edge?.let { e -> host.worldToScreen(e.mx, e.my)?.let { overlay.showPoint(it, doubleTap = false) } }
-            }
-            host.dimensionPanelOpen -> show(host.btnDistance, ctx.getString(R.string.tutorial_pick_distance))
-            else -> show(host.btnDimension, ctx.getString(if (step == 2) R.string.tutorial_pick_dimension else R.string.tutorial_pick_dimension_again))
-        }
-    }
-
-    private fun show(target: View?, text: String) {
+    protected fun show(target: View?, text: String) {
         for (b in host.allButtons) {
             b.isEnabled = b === target
             b.alpha = if (b === target) 1f else 0.3f
         }
-        overlay.showTarget(target)
-        stepText.text = ctx.getString(R.string.tutorial_step, (step + 1).coerceAtMost(LAST_STEP), LAST_STEP)
+        // Görünüm kartının satırında halka simgenin çevresinde dursun.
+        overlay.showTarget((target as? ViewGroup)?.getChildAt(0) ?: target)
+        stepText.text = ctx.getString(R.string.tutorial_step, step + 1, stepCount)
         if (taskText.text.toString() != text) taskText.text = text
     }
 
-    private fun complete(message: Int, holdMs: Long = 1100L) {
+    protected fun complete(message: Int, holdMs: Long = 1100L) {
         celebrating = true
         show(null, "✓ " + ctx.getString(message))
         card.background = cardBackground(R.color.sketch_success)
@@ -223,46 +195,7 @@ internal class Tutorial(private val host: Host) {
         handler.postDelayed({ nextStep() }, holdMs)
     }
 
-    private fun readScene(): Pair<List<Edge>, List<Dim>>? = try {
-        val root = JSONObject(host.nativeLib.saveProject())
-        val shapes = root.getJSONArray("shapes")
-        val edges = (0 until shapes.length()).mapNotNull { i ->
-            val s = shapes.getJSONObject(i)
-            if (s.getString("type") != "Line") return@mapNotNull null
-            val x1 = s.getDouble("x1"); val y1 = s.getDouble("y1"); val x2 = s.getDouble("x2"); val y2 = s.getDouble("y2")
-            Edge(abs(x2 - x1) >= abs(y2 - y1), (x1 + x2) / 2, (y1 + y2) / 2, (y1 + y2) / 2, i)
-        }
-        val geo = root.getJSONArray("geometric")
-        val dims = (0 until geo.length()).mapNotNull { i ->
-            val g = geo.getJSONObject(i)
-            if (g.getString("type") != "length") null else Dim(i, g.getInt("index"), g.getDouble("value"))
-        }
-        edges to dims
-    } catch (_: Exception) { null }
-
-    /** Ölçü YAZISININ ekrandaki yeri: yerleşim native'de; kenarın çevresi hitTestDimensionAt ile taranır. */
-    private fun findLabel(e: Edge, gcIndex: Int): PointF? {
-        val c = host.worldToScreen(e.mx, e.my) ?: return null
-        val hits = ArrayList<PointF>()
-        var d = -90f
-        while (d <= 90f) {
-            val p = if (e.horizontal) PointF(c.x, c.y + d * dp) else PointF(c.x + d * dp, c.y)
-            if (host.nativeLib.hitTestDimensionAt(p.x, p.y) == gcIndex) hits.add(p)
-            d += 3f
-        }
-        if (hits.isEmpty()) return c
-        return PointF(hits.map { it.x }.average().toFloat(), hits.map { it.y }.average().toFloat())
-    }
-
-    private fun shortNumber(v: Double) =
-        BigDecimal(v).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-
-    private companion object {
-        const val TICK_MS = 200L
-        const val LAST_STEP = 5         // numaralı adım sayısı; 5. dizin = bitiş kartı
-        const val RECTANGLE = 4         // DrawShape
-        const val MODE_LENGTH = 12
-    }
+    private companion object { const val TICK_MS = 200L }
 }
 
 /** Rehberin tuval üstü katmanı: hedef düğme/nokta çevresinde yanıp sönen halka, sürükleyen parmak. Dokunuşu geçirir. */
@@ -279,8 +212,12 @@ internal class TutorialOverlay(context: Context) : View(context) {
     }
     private var target: View? = null
     private var point: PointF? = null
-    private var doubleTap = false
+    private var tap = Tap.SINGLE
     private var drag = false
+    private var lineFrom: PointF? = null
+    private var lineTo = PointF()
+    private var lineEnd = PointF()
+    private var twoFingers = false
     private val box = RectF()
     private val mine = IntArray(2)
     private val theirs = IntArray(2)
@@ -290,10 +227,14 @@ internal class TutorialOverlay(context: Context) : View(context) {
     /** Hedefi değiştirir (null = halka yok); nokta ve sürükleme de temizlenir. */
     fun showTarget(view: View?) {
         if (view != null && view !== target) view.post { view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height)) }
-        target = view; point = null; drag = false
+        target = view; point = null; drag = false; lineFrom = null; twoFingers = false
         invalidate()
     }
-    fun showPoint(p: PointF, doubleTap: Boolean) { point = p; this.doubleTap = doubleTap; invalidate() }
+    enum class Tap { SINGLE, DOUBLE, HOLD }
+    fun showPoint(p: PointF, tap: Tap) { point = p; this.tap = tap; invalidate() }
+    /** Parmak [from] → [to] sürükler; örnek çizgi [end]'e uzanır (ortho'da parmak eğri gitse de çizgi düz). */
+    fun showLine(from: PointF, to: PointF, end: PointF = to) { lineFrom = from; lineTo = to; lineEnd = end; invalidate() }
+    fun showTwoFingerTap() { twoFingers = true; invalidate() }
     fun showDrag() { drag = true; invalidate() }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -315,7 +256,11 @@ internal class TutorialOverlay(context: Context) : View(context) {
         point?.let { p ->
             canvas.drawCircle(p.x, p.y, (24 + 5 * pulse) * dp, ring)
             val t = (now % 1800L) / 1800f
-            val down = if (doubleTap) t in 0.3f..0.38f || t in 0.48f..0.56f else t in 0.35f..0.55f
+            val down = when (tap) {
+                Tap.SINGLE -> t in 0.35f..0.55f
+                Tap.DOUBLE -> t in 0.3f..0.38f || t in 0.48f..0.56f
+                Tap.HOLD -> t in 0.15f..0.85f
+            }
             finger.draw(canvas, p.x, p.y, down, 0.85f)
         }
         if (drag) {
@@ -328,6 +273,19 @@ internal class TutorialOverlay(context: Context) : View(context) {
             if (t > 0.12f) canvas.drawRect(box, ghost)
             finger.draw(canvas, x, y, t in 0.08f..0.75f, if (t > 0.85f) (1f - t) / 0.15f else 1f)
         }
-        if (target != null || point != null || drag) postInvalidateOnAnimation()
+        lineFrom?.let { from ->
+            val t = (now % 3200L) / 3200f
+            val k = ((t - 0.15f) / 0.5f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            canvas.drawCircle(from.x, from.y, (14 + 4 * pulse) * dp, ring)
+            if (t > 0.12f) canvas.drawLine(from.x, from.y, from.x + (lineEnd.x - from.x) * k, from.y + (lineEnd.y - from.y) * k, ghost)
+            finger.draw(canvas, from.x + (lineTo.x - from.x) * k, from.y + (lineTo.y - from.y) * k, t in 0.08f..0.75f,
+                if (t > 0.85f) (1f - t) / 0.15f else 1f)
+        }
+        if (twoFingers) {
+            val down = (now % 1800L) / 1800f in 0.35f..0.5f
+            finger.draw(canvas, width / 2f - 32 * dp, height * 0.54f, down)
+            finger.draw(canvas, width / 2f + 32 * dp, height * 0.5f, down)
+        }
+        if (target != null || point != null || drag || lineFrom != null || twoFingers) postInvalidateOnAnimation()
     }
 }

@@ -46,7 +46,7 @@ namespace SessionRecorder {
     const std::string& path();
     bool enabled();
     // Ayar / mod izleyicileri (başlıkta yazılır; ayrıca olay olarak da kaydedilir).
-    struct Settings { int snap = 0, pointSnap = 1, angleSnap = 1, grid = 0, ortho = 0, showCons = 1, mode = 0, drawShape = 1, sides = 6, w = 0, h = 0; };
+    struct Settings { int snap = 0, pointSnap = 1, angleSnap = 1, grid = 0, ortho = 0, showCons = 1, consMode = 0, mode = 0, drawShape = 1, sides = 6, w = 0, h = 0; };
     Settings& settings();
     // Yeni oturum: önceki parçayı sil, dosyayı kes, başlığı yaz.
     void begin(ShapeBox* box, GLESRenderer* r);

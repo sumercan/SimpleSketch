@@ -112,6 +112,7 @@ void writeHeader(ShapeBox* box, GLESRenderer* r, bool withState) {
     }
     snprintf(buf, sizeof buf, "SET %d %d %d %d %d %d", g_settings.snap, g_settings.pointSnap, g_settings.angleSnap,
              g_settings.grid, g_settings.ortho, g_settings.showCons); writeLine(buf);
+    if (g_settings.consMode) writeLine("CONSMODE 1");   // yalnız açıkken: eski oynatıcılar başlığı tanısın
     snprintf(buf, sizeof buf, "MODE %d", g_settings.mode); writeLine(buf);
     snprintf(buf, sizeof buf, "SHAPE %d", g_settings.drawShape); writeLine(buf);
     snprintf(buf, sizeof buf, "SIDES %d", g_settings.sides); writeLine(buf);

@@ -2,7 +2,7 @@
 
 *[Türkçe aşağıda](#gizlilik-politikası--simple-sketch)*
 
-Last updated: 12 December 2026
+Last updated: 18 December 2026
 
 Simple Sketch is a free, open-source 2D CAD drawing app for Android
 (source code: https://github.com/sumercan/SimpleSketch).
@@ -33,7 +33,7 @@ This data is removed when you uninstall the app.
 
 ## Bug reports (only if you send one)
 
-From the menu (☰ → Report a Bug), or after an unexpected close, the app can
+From the menu (☰ → Help → Report a Bug), or after an unexpected close, the app can
 prepare a bug report. The screen lists exactly what the report will contain:
 your current drawing, the session recording described above, the description
 you type, the exit reason reported by Android (if any), and the app version,
@@ -73,7 +73,7 @@ Questions about this policy: developer.sumercan@gmail.com
 
 *[English above](#privacy-policy--simple-sketch)*
 
-Son güncelleme: 12 Aralık 2026
+Son güncelleme: 18 Aralık 2026
 
 Simple Sketch, Android için ücretsiz ve açık kaynak bir 2D CAD çizim
 uygulamasıdır (kaynak kod: https://github.com/sumercan/SimpleSketch).
@@ -103,7 +103,7 @@ Bu veriler uygulamayı kaldırdığınızda silinir.
 
 ## Hata raporları (yalnızca siz gönderirseniz)
 
-Menüden (☰ → Hata Bildir) ya da beklenmedik bir kapanıştan sonra uygulama bir
+Menüden (☰ → Yardım → Hata Bildir) ya da beklenmedik bir kapanıştan sonra uygulama bir
 hata raporu hazırlayabilir. Ekranda raporun tam olarak neleri içereceği
 listelenir: o anki çiziminiz, yukarıda anlatılan oturum kaydı, yazdığınız
 açıklama, Android'in bildirdiği kapanma nedeni (varsa) ve uygulama sürümü,

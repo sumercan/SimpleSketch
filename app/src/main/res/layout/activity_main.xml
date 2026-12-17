@@ -207,6 +207,34 @@
             android:gravity="center_vertical"/>
     </com.ms.simplesketch.ToolStrip>
 
+    <!-- Görünüm kartı: yüzen Görünüm düğmesinin (btnView) üstüne açılır; satırları MainActivity ekler.
+         clickable: satır aralarına dokunmak alttaki tuvale geçmesin. -->
+    <LinearLayout
+        android:id="@+id/viewCard"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="12dp"
+        android:background="@drawable/bg_view_card"
+        android:clickable="true"
+        android:clipToOutline="true"
+        android:elevation="6dp"
+        android:orientation="vertical"
+        android:visibility="gone"/>
+
+    <!-- Görünüm düğmesi: tuvalin sağ altında yüzer, açık şeridin üstüne kayar. Yüksekliği (elevation)
+         kısıtlama listesi çekmecesinden düşük: çekmece açılınca altında kalır. -->
+    <ImageButton
+        android:id="@+id/btnView"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="12dp"
+        android:background="@drawable/bg_view_button"
+        android:contentDescription="@string/panel_view"
+        android:elevation="4dp"
+        android:src="@drawable/ic_view"/>
+
     <!-- Çizim paneli: Draw butonuna tıklandığında açılır -->
     <com.ms.simplesketch.ToolStrip
         android:id="@+id/shapeSelector"
@@ -221,6 +249,16 @@
             android:layout_height="match_parent"
             android:orientation="horizontal"
             android:gravity="center_vertical">
+
+            <!-- Yardımcı / normal çizim modu (renkleri sabit: tint yok) -->
+            <ImageButton
+                android:id="@+id/btnConstruction"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:src="@drawable/ic_construction"
+                android:contentDescription="@string/tool_construction"/>
 
             <ImageButton
                 android:id="@+id/btnPoint"

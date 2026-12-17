@@ -43,7 +43,7 @@ bool ScaleTool::scaleAt(ShapeBox* box, Shape* target, double pivotX, double pivo
         if (!box->create_ring(ncx, ncy, ring->radius * factor, ring->thickness, ring->segments,
                               ring->r, ring->g, ring->b)) return false;
     } else {
-        box->reportConstraintConflict(TR("Ölçekleme yalnızca nokta, çizgi, yay ve halka için yapılabilir.", "Scale works only on points, lines, arcs and circles."));
+        box->reportConstraintConflict(TR("Ölçekleme yalnızca nokta, çizgi, yay ve daire için yapılabilir.", "Scale works only on points, lines, arcs and circles."));
         return false;
     }
 
