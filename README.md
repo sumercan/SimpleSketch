@@ -21,14 +21,15 @@ accuracy is 0.001 mm. Nothing is rounded on the way to the DXF file.
 ## Screenshots
 
 <p>
-  <img src="docs/screenshots/part-rocker-arm.png" width="200" alt="Rocker arm: fully constrained part (green) with tangent arcs and dimensions">
-  <img src="docs/screenshots/constraint-list.png" width="200" alt="Constraint list panel">
-  <img src="docs/screenshots/polar-array-flange.png" width="200" alt="Flange with a 7-hole polar pattern">
-  <img src="docs/screenshots/spur-gear.png" width="200" alt="Spur gear profile">
+  <img src="docs/screenshots/part-rocker-arm.png" width="160" alt="Rocker arm: fully constrained part (green) with tangent arcs and dimensions">
+  <img src="docs/screenshots/constraint-list.png" width="160" alt="Constraint list panel">
+  <img src="docs/screenshots/view-card.png" width="160" alt="View card: ruler, grid, snap, ortho and construction line toggles">
+  <img src="docs/screenshots/polar-array-flange.png" width="160" alt="Flange with a 7-hole polar pattern">
+  <img src="docs/screenshots/spur-gear.png" width="160" alt="Spur gear profile">
 </p>
 
 Left to right: a fully constrained part (green = fully constrained), the
-constraint list, a flange with a 7-hole polar pattern, and a spur gear profile
+constraint list, the View card, a flange with a 7-hole polar pattern, and a spur gear profile
 (construction lines hidden).
 
 ## Features

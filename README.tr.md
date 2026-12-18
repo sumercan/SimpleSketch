@@ -21,15 +21,16 @@ DXF dosyasına giden yolda hiçbir değer yuvarlanmaz.
 ## Ekran görüntüleri
 
 <p>
-  <img src="docs/screenshots/part-rocker-arm.png" width="200" alt="Kulis kolu: teğet yaylar ve ölçülerle tam kısıtlı parça (yeşil)">
-  <img src="docs/screenshots/constraint-list.png" width="200" alt="Kısıt listesi paneli">
-  <img src="docs/screenshots/polar-array-flange.png" width="200" alt="7 delikli dairesel dizili flanş">
-  <img src="docs/screenshots/spur-gear.png" width="200" alt="Düz dişli profili">
+  <img src="docs/screenshots/tr/part-rocker-arm.png" width="160" alt="Kulis kolu: teğet yaylar ve ölçülerle tam kısıtlı parça (yeşil)">
+  <img src="docs/screenshots/tr/constraint-list.png" width="160" alt="Kısıt listesi paneli">
+  <img src="docs/screenshots/tr/view-card.png" width="160" alt="Görünüm kartı: cetvel, ızgara, snap, ortho ve yardımcı çizgi anahtarları">
+  <img src="docs/screenshots/tr/polar-array-flange.png" width="160" alt="7 delikli dairesel dizili flanş">
+  <img src="docs/screenshots/tr/spur-gear.png" width="160" alt="Düz dişli profili">
 </p>
 
-Soldan sağa: tam kısıtlı bir parça (yeşil = tam kısıtlı), kısıt listesi,
+Soldan sağa: tam kısıtlı bir parça (yeşil = tam kısıtlı), kısıt listesi, Görünüm kartı,
 7 delikli dairesel dizili bir flanş ve düz dişli profili (yardımcı çizgiler
-gizli). Görüntüler İngilizce arayüzle alındı.
+gizli).
 
 ## Özellikler
 

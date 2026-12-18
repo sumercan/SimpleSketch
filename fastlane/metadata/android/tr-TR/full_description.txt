@@ -8,7 +8,7 @@ CNC İÇİN HASSASİYET
 ÇİZİM VE DÜZENLEME
 • Çizgi, çoklu çizgi, dikdörtgen, çokgen, yay, daire, elips ve nokta.
 • Kırpma, uzatma, pah kırma, köşe yuvarlatma, öteleme, aynalama, dizi, döndürme (kopyalarla dairesel dizi olarak da), ölçekleme ve kutu seçimi.
-• Noktalara, 45° açılara ve ızgaraya yakalama; orto modu; geri al ve yinele.
+• Noktalara, 45° açılara ve ızgaraya yakalama; orto modu; geri al ve ileri al.
 
 KISITLAR VE ÖLÇÜLER
 • Çakışık, nesne üzerinde nokta, yatay, dikey, paralel, teğet, eşit uzunluk, eşit yarıçap, eş merkezli, simetrik ve sabit nokta.

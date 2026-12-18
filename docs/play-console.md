@@ -7,7 +7,7 @@ Hesap doğrulanınca Play Console'da sırayla doldurulacaklar ve hazır yanıtla
 | Yükleme paketi | `./gradlew :app:bundleRelease` → `app/build/outputs/bundle/release/app-release.aab` |
 | Mağaza metinleri (EN, TR) | `fastlane/metadata/android/{en-US,tr-TR}/` (`title`, `short_description`, `full_description`, `changelogs/<versionCode>.txt`) |
 | Simge 512×512, tanıtım görseli 1024×500 | `fastlane/metadata/android/<dil>/images/` — yeniden üret: `python3 tools/play_graphics.py` |
-| Telefon ekran görüntüleri (1080×2160) | `fastlane/metadata/android/en-US/images/phoneScreenshots/` (TR listesi verilmezse Play varsayılan dilinkini gösterir) |
+| Telefon ekran görüntüleri (1080×2160) | `fastlane/metadata/android/<dil>/images/phoneScreenshots/` (en-US ve tr-TR, 5'er görüntü) |
 | Gizlilik politikası | `PRIVACY.md` → `https://github.com/sumercan/SimpleSketch/blob/main/PRIVACY.md` (açık repoya aktarılıp itilmiş olmalı) |
 | Herkese açık iletişim e-postası | developer.sumercan@gmail.com |
 
