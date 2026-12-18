@@ -20,6 +20,8 @@ accuracy is 0.001 mm. Nothing is rounded on the way to the DXF file.
 
 ## Screenshots
 
+▶ **[Watch the 1-minute video](https://youtu.be/2Z0NQeincsI)**: draw, constrain, drag a mechanism, export DXF.
+
 <p>
   <img src="docs/screenshots/part-rocker-arm.png" width="160" alt="Rocker arm: fully constrained part (green) with tangent arcs and dimensions">
   <img src="docs/screenshots/constraint-list.png" width="160" alt="Constraint list panel">

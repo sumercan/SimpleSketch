@@ -8,6 +8,7 @@ Hesap doğrulanınca Play Console'da sırayla doldurulacaklar ve hazır yanıtla
 | Mağaza metinleri (EN, TR) | `fastlane/metadata/android/{en-US,tr-TR}/` (`title`, `short_description`, `full_description`, `changelogs/<versionCode>.txt`) |
 | Simge 512×512, tanıtım görseli 1024×500 | `fastlane/metadata/android/<dil>/images/` — yeniden üret: `python3 tools/play_graphics.py` |
 | Telefon ekran görüntüleri (1080×2160) | `fastlane/metadata/android/<dil>/images/phoneScreenshots/` (en-US ve tr-TR, 5'er görüntü) |
+| Tanıtım videosu (YouTube, liste dışı) | EN `https://youtu.be/2Z0NQeincsI` · TR `https://youtu.be/jKGINe9nI1U` |
 | Gizlilik politikası | `PRIVACY.md` → `https://github.com/sumercan/SimpleSketch/blob/main/PRIVACY.md` (açık repoya aktarılıp itilmiş olmalı) |
 | Herkese açık iletişim e-postası | developer.sumercan@gmail.com |
 

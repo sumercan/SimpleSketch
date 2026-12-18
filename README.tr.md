@@ -20,6 +20,8 @@ DXF dosyasına giden yolda hiçbir değer yuvarlanmaz.
 
 ## Ekran görüntüleri
 
+▶ **[1 dakikalık tanıtım videosunu izleyin](https://youtu.be/jKGINe9nI1U)**: çizim, kısıtlama, mekanizma sürükleme, DXF dışa aktarma.
+
 <p>
   <img src="docs/screenshots/tr/part-rocker-arm.png" width="160" alt="Kulis kolu: teğet yaylar ve ölçülerle tam kısıtlı parça (yeşil)">
   <img src="docs/screenshots/tr/constraint-list.png" width="160" alt="Kısıt listesi paneli">
