@@ -1,3 +1,4 @@
+#include <vector>
 #include "ConstraintRenderer.h"
 #include <cstdio>
 #include "../editing/CornerArtifacts.h"
@@ -325,8 +326,10 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
     // bir önceki "yay serbestçe döner" denemesi bunun YANLIŞ yorumuydu, geri alındı).
     auto drawAngleWedge = [&](float vx, float vy, float fromRad, float sweepRad,
                               float displayValue, float wedgeR, Line* lineA, Line* lineB) {
-        const int segs = 12;
-        float verts[segs * 2 * 8 + 4 * 8]; // yay + en fazla iki uzantı segmenti
+        // Kiriş sapması ekranda piksel altı kalsın (sabit 12 parça geniş / büyük yayda köşeli görünüyordu).
+        const float step = std::sqrt(0.4f / std::max(wedgeR * zoomLevel, 1e-3f));
+        const int segs = (int)std::min(256.0f, std::max(12.0f, std::ceil(std::fabs(sweepRad) / step)));
+        std::vector<float> verts(segs * 2 * 8 + 4 * 8); // yay + en fazla iki uzantı segmenti
         int vi = 0;
         auto svXY = [&](float x, float y) {
             int b = vi * 8;
@@ -355,7 +358,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
         };
         extendIfNeeded(lineA, fromRad);
         extendIfNeeded(lineB, fromRad + sweepRad);
-        Text7SegmentRenderer::drawTempLines(verts, vi, 8);
+        Text7SegmentRenderer::drawTempLines(verts.data(), vi, 8);
 
         float lx, ly;
         ConstraintHitTester::angleLabelCenter(vx, vy, fromRad, sweepRad, wedgeR, zoomLevel, lx, ly);

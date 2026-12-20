@@ -7927,21 +7927,21 @@ static void test_windshield_wiper_linkage_drag() {
         check(wH <= 1e-9 && wD < 1e-7 && wDiff < 1e-7, which == 0 ? "T gövdesinden sürme: kuram tam, silecekler eş" : "R2'den sürme: kuram tam, silecekler eş");
         check(follow < 1e-2 && d.rejected == 0 && d.warnings == 0 && d.blocked == 0, which == 0 ? "T gövdesinden sürme: mekanizma parmağı izler, ret / uyarı yok" : "R2'den sürme: R2 parmağı izler, ret / uyarı yok");
     }
-    // 4) Ölçüler: silecek açısı 30 → 45 İKİSİNDE (Açı 330 → 315) → yine eş; yalnız W1'i 60'a → fark 15°; bağlantı çubuğu 60 → 62 (≠ pim aralığı).
+    // 4) Ölçüler: silecek açısı 30 → 45 İKİSİNDE (ekranda görünen sayı yazılır; saklanan 330 → 315) → yine eş; yalnız W1'i 60'a → fark 15°; bağlantı çubuğu 60 → 62 (≠ pim aralığı).
     {
         ShapeBox bx; Wiper m = buildWiper(bx); bx.consumeConstraintWarning(); bx.pushState();
-        check(bx.addAngleFromUser(m.L1, m.W1, CMC_GRIP, 315.0) && bx.addAngleFromUser(m.L2, m.W2, CMC_GRIP, 315.0), "Silecek açısı 30 → 45 (ikisinde)");
+        check(bx.addAngleFromUser(m.L1, m.W1, CMC_GRIP, 45.0) && bx.addAngleFromUser(m.L2, m.W2, CMC_GRIP, 45.0), "Silecek açısı 30 → 45 (ikisinde)");
         double v1, v2; angleValues(bx, m, v1, v2);
         printf("  45°: saklanan %.3f / %.3f, kol %.6f°, silecekler %.9f / %.9f (fark %.1e°), kuram (45/45) %.1e, sert artık %.1e\n", v1, v2, dir(m.L1), dir(m.W1), dir(m.W2), wdiff(m), devX(m, 45, 45, 60, -1, true), hardResidualMax(bx, m.K));
         check(std::fabs(v1 - 315) < 1e-9 && std::fabs(v2 - 315) < 1e-9 && devX(m, 45, 45, 60, -1, true) < 1e-7 && wdiff(m) < 1e-7, "45 / 45: kuramla, silecekler eş");
-        check(bx.addAngleFromUser(m.L1, m.W1, CMC_GRIP, 300.0), "Yalnız W1: 45 → 60");
+        check(bx.addAngleFromUser(m.L1, m.W1, CMC_GRIP, 60.0), "Yalnız W1: 45 → 60");
         double dMax = 0, dMin = 1e9, wD = 0;
         { DeviceDrag d = deviceDragBegin(bx, m.K, END_POINT, (float)m.K->x2, (float)m.K->y2); const double th0 = phiOf(m);
           for (int k = 1; k <= 180; ++k) { const double a = th0 + 2.0 * k; deviceDragFrame(d, (float)(10 * std::cos(a / R2D)), (float)(10 * std::sin(a / R2D)));
               const double df = std::remainder(dir(m.W2) - dir(m.W1), 360.0); dMax = std::max(dMax, df); dMin = std::min(dMin, df); wD = std::max(wD, devX(m, 60, 45, 60, -1, true)); }
           printf("  W1 60 / W2 45: açı(W2) − açı(W1) krank turunda %.9f … %.9f°, kuram (60/45) %.1e, ret %d, uyarı %d\n", dMin, dMax, wD, d.rejected, d.warnings);
           check(std::fabs(dMin - 15) < 1e-7 && std::fabs(dMax - 15) < 1e-7 && wD < 1e-7 && d.rejected == 0 && d.warnings == 0, "W1 60 / W2 45: silecekler artık paralel değil, fark sabit 15°"); }
-        check(bx.addAngleFromUser(m.L1, m.W1, CMC_GRIP, 330.0) && bx.addAngleFromUser(m.L2, m.W2, CMC_GRIP, 330.0), "Silecek açıları 30 / 30'a geri");
+        check(bx.addAngleFromUser(m.L1, m.W1, CMC_GRIP, 30.0) && bx.addAngleFromUser(m.L2, m.W2, CMC_GRIP, 30.0), "Silecek açıları 30 / 30'a geri");
         check(devX(m, 30, 30, 60, -1, true) < 1e-7 && wdiff(m) < 1e-7, "30 / 30 geri: kuramla");
         bx.consumeConstraintWarning();
         // Bağlantı çubuğu 62: L2 ‖ L1 ve |L1| = |L2| → R2 − R1 = (60, 0) ya da (60, 0) − 2·L1 (ters yönde paralel). Kendi yönünde çelişki.

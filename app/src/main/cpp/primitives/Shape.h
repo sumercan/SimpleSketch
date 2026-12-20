@@ -2,6 +2,7 @@
 #define SIMPLE_SKETCH_SHAPE_H
 
 
+#include <cmath>
 #include <GLES3/gl3.h>
 #include <vector>
 #include <mutex>
@@ -88,6 +89,25 @@ protected:
 public:
     static unsigned& glContextGeneration() { static unsigned g = 1; return g; }
     static void onNewGLContext() { ++glContextGeneration(); }
+
+    // EĞRİ PARÇA SAYISI ekrandaki büyüklüğe göre (2026-12-19): daire/elips sabit 64, yay en çok 90 parçaydı; r=50 mm
+    // daire zoom 50'de gerçek eğriden ~16 piksel sapıyor, teğet çizgi daireye değmiyor görünüyordu. Parça sayısı draw()'da
+    // (GL thread) seçilir, updateGeometry DEĞİŞTİRMEZ (arabellek boyu sabit kalsın). Dosyadaki `segments` etkilenmez.
+    static float& pixelsPerUnit() { static float p = 0.0f; return p; }   // render() her karede yazar; 0 = bilinmiyor
+    static constexpr double kCurveTolPx = 0.25;    // kirişin eğriden en büyük sapması (piksel)
+    static constexpr int    kMaxCurveSegments = 4096;
+    // minSeg'in ikiye katlarından yeterli olan en küçüğü. Küçülme gecikmeli (current / 4 yetince): sınırda gidip gelmesin.
+    static int curveSegments(double radius, double sweep, int minSeg, int current) {
+        if (minSeg < 1) minSeg = 1;
+        const double rPx = std::fabs(radius) * pixelsPerUnit();
+        int n = minSeg;
+        if (std::isfinite(rPx) && rPx > kCurveTolPx) {
+            const double need = std::fabs(sweep) / (2.0 * std::acos(1.0 - kCurveTolPx / rPx));
+            while (n < need && n < kMaxCurveSegments) n *= 2;
+        }
+        return (current > n && current < n * 4) ? current : n;
+    }
+
     bool isSelected = false;
     Shape* parent = nullptr;
 
@@ -153,6 +173,10 @@ public:
     // Global kısıtlama çözücüsünün DOF/rank analizine göre güncellenir
     // (bkz. ConstraintSolver::updateFullyConstrainedFlags) — çizimde renk için kullanılır.
     bool isFullyConstrained = false;
+    // Şekil oynayabiliyor ama YALNIZ yay süpürmeleri serbestken (kullanıcı 2026-12-20: merkezi orijinde, uçları iki çizgiye bağlı
+    // yay; tek hareket yarıçapla süpürmenin birlikte değişmesi). Sürükleme süpürmeyi donuk tuttuğu için şekil gri olduğu hâlde
+    // hiç kıpırdamıyordu. isFullyConstrained ile birlikte hesaplanır; DragSolver ve ModeDispatcher okur.
+    bool dragFreesArcSweeps = false;
 
     // Yardımcı (construction) geometri — FreeCAD'deki gibi, çözücüye/kısıtlamalara
     // hiçbir şekilde farklı davranmaz (aynı residual/DOF muamelesi), SADECE render'da

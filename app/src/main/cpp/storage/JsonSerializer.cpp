@@ -172,6 +172,8 @@ std::string JsonSerializer::save(ShapeBox* box) {
         // sürüklemeyle ekseni geçebilir hale gelirdi — yani hata kaydet/yükle turundan
         // sonra geri gelirdi.
         if (gc.sideSign != 0.0f) gcObj["sideSign"] = gc.sideSign;
+        if (gc.type == GC_ANGLE && gc.angleView >= 0) gcObj["angleView"] = gc.angleView;
+        if (gc.type == GC_ANGLE && gc.angleEnds >= 0) gcObj["angleEnds"] = gc.angleEnds;
         // Kısıtlama Listesi'nden tek tek gizleme — yalnızca GÖRSEL ama kullanıcının
         // bilinçli tercihi, projeyle birlikte saklanır.
         if (gc.hidden) gcObj["hidden"] = true;
@@ -332,6 +334,13 @@ bool JsonSerializer::loadShapes(ShapeBox* box, const std::string& data) {
                 }
                 if (entry.contains("sideSign"))
                     gc.sideSign = entry.at("sideSign").get<double>();
+                const auto twoBits = [&entry](const char* key) {
+                    if (!entry.contains(key)) return -1;
+                    const double v = entry.at(key).get<double>();
+                    return (v >= 0.0 && v <= 3.0) ? (int)v : -1;
+                };
+                gc.angleView = twoBits("angleView");
+                gc.angleEnds = twoBits("angleEnds");
                 if (entry.contains("hidden"))
                     gc.hidden = entry.at("hidden").get<bool>();
 
@@ -485,7 +494,7 @@ bool JsonSerializer::validate(const std::string& data) {
                 if (e.contains("indexB"))    index(e, "indexB");
                 if (e.contains("indexAxis")) index(e, "indexAxis");
                 for (const char* k : {"gripA", "gripB", "axisRef"}) optString(e, k);
-                for (const char* k : {"value", "valueY", "labelOffset", "sideSign"})
+                for (const char* k : {"value", "valueY", "labelOffset", "sideSign", "angleView", "angleEnds"})
                     if (e.contains(k)) finite(e, k);
                 optBool(e, "hidden");
             }

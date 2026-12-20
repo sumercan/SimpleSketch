@@ -14,6 +14,7 @@ Basic_Ellipse::Basic_Ellipse(double cx, double cy, double rx, double ry, float t
     this->cx = cx; this->cy = cy; this->rx = rx; this->ry = ry;
     this->thickness = thickness;
     this->segments = segments;
+    this->gpuSegments = segments > 0 ? segments : 1;
     this->r = r; this->g = g; this->b = b;
     this->shape_type = ShapeType::BODY_ELLIPSE;
 }
@@ -22,26 +23,27 @@ Basic_Ellipse::Basic_Ellipse(double cx, double cy, double rx, double ry, float t
 // dışa bakan normal bunun -90° döndürülmüşü: (ry*cosθ, rx*sinθ), normalize edilir
 // (Ring'in aksine normal θ ile AYNI yönde DEĞİL — rx≠ry olduğunda radyal yön ile
 // gerçek dışa-normal farklı doğrultudadır, bu yüzden basitçe (cosθ,sinθ) KULLANILAMAZ).
-void Basic_Ellipse::initGPU() {
-    releaseGPU();   // önceki VAO / VBO (bu bağlamınsa) silinir — bkz. BasicShape::releaseGPU
-
+std::vector<float> Basic_Ellipse::buildVertices() const {
     std::vector<float> vertices;
-    float angleStep = (2.0f * (float)M_PI) / (float)segments;
-
-    for (int i = 0; i <= segments; i++) {
-        float angle = (float)i * angleStep;
-        float cosA = cosf(angle), sinA = sinf(angle);
-
-        float vx = (float)(cx + rx * cosA);
-        float vy = (float)(cy + ry * sinA);
-
+    vertices.reserve((gpuSegments + 1) * 16);
+    for (int i = 0; i <= gpuSegments; i++) {
+        const double angle = 2.0 * M_PI * i / gpuSegments;
+        const double cosA = cos(angle), sinA = sin(angle);
+        const float vx = (float)(cx + rx * cosA);
+        const float vy = (float)(cy + ry * sinA);
         float nx = (float)(ry * cosA), ny = (float)(rx * sinA);
-        float nlen = std::sqrt(nx * nx + ny * ny);
+        const float nlen = std::sqrt(nx * nx + ny * ny);
         if (nlen > 1e-6f) { nx /= nlen; ny /= nlen; }
-
         vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, nx, ny});
         vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -nx, -ny});
     }
+    return vertices;
+}
+
+void Basic_Ellipse::initGPU() {
+    releaseGPU();   // önceki VAO / VBO (bu bağlamınsa) silinir — bkz. BasicShape::releaseGPU
+
+    const std::vector<float> vertices = buildVertices();
 
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
@@ -66,11 +68,19 @@ void Basic_Ellipse::clearGPU() {
 }
 
 void Basic_Ellipse::draw(GLuint shaderID) {
+    const int n = curveSegments(std::max(std::fabs(rx), std::fabs(ry)), 2.0 * M_PI, segments, gpuSegments);
+    if (n != gpuSegments && VBO != 0) {
+        gpuSegments = n;
+        const std::vector<float> vertices = buildVertices();
+        glBindBuffer(GL_ARRAY_BUFFER, VBO);
+        glBufferData(GL_ARRAY_BUFFER, (int) vertices.size() * (int) sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
     glUniform1i(glGetUniformLocation(shaderID, "uIsSelected"), isSelected);
     glUniform1i(glGetUniformLocation(shaderID, "uIsConstrained"), parent && parent->isFullyConstrained);
     glUniform1i(glGetUniformLocation(shaderID, "uIsConstruction"), parent && parent->isConstruction);
     glBindVertexArray(this->VAO);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, (segments + 1) * 2);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, (gpuSegments + 1) * 2);
     glBindVertexArray(0);
 }
 
@@ -97,19 +107,7 @@ SelectionResult Basic_Ellipse::hitTest(float worldX, float worldY, float toleran
 void Basic_Ellipse::updateGeometry(double newCx, double newCy, double newRx, double newRy) {
     this->cx = newCx; this->cy = newCy; this->rx = newRx; this->ry = newRy;
 
-    std::vector<float> vertices;
-    float angleStep = (2.0f * (float)M_PI) / (float)segments;
-    for (int i = 0; i <= segments; i++) {
-        float angle = (float)i * angleStep;
-        float cosA = cosf(angle), sinA = sinf(angle);
-        float vx = (float)(cx + rx * cosA);
-        float vy = (float)(cy + ry * sinA);
-        float nx = (float)(ry * cosA), ny = (float)(rx * sinA);
-        float nlen = std::sqrt(nx * nx + ny * ny);
-        if (nlen > 1e-6f) { nx /= nlen; ny /= nlen; }
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, nx, ny});
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -nx, -ny});
-    }
+    const std::vector<float> vertices = buildVertices();
 
     if (VBO != 0) {
         glBindBuffer(GL_ARRAY_BUFFER, VBO);

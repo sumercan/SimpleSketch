@@ -222,8 +222,7 @@
         android:orientation="vertical"
         android:visibility="gone"/>
 
-    <!-- Görünüm düğmesi: tuvalin sağ altında yüzer, açık şeridin üstüne kayar. Yüksekliği (elevation)
-         kısıtlama listesi çekmecesinden düşük: çekmece açılınca altında kalır. -->
+    <!-- Görünüm düğmesi: tuvalin sağ altında yüzer, açık şeridin ve kısıtlama listesinin üstüne kayar. -->
     <ImageButton
         android:id="@+id/btnView"
         android:layout_width="56dp"
@@ -367,29 +366,28 @@
         </LinearLayout>
     </com.ms.simplesketch.ToolStrip>
 
-    <!-- Kısıtlama Listesi paneli: sağdan açılan çekmece. Diğer araç panelleri 56dp
-         YATAY şeritler (ikon sırası için); bu ise bir LİSTE, dikey alana ihtiyacı var.
-         Genişlik Kotlin'de ekran genişliğine göre ayarlanır (portre ~%62), alt
-         çubuğun üstünde kalması için bottomMargin de orada verilir. -->
+    <!-- Kısıtlama Listesi paneli: alt çubuğun üstünde, tam genişlikte (2026-12-19; eskiden sağdan açılan
+         çekmeceydi, çizimi örttüğü için gizlenen/gösterilen kısıt izlenemiyordu). Yüksekliği başlığından
+         tutup çekerek değişir (MainActivity.setupConstraintListPanel). clickable: dokunuş tuvale geçmesin. -->
     <LinearLayout
         android:id="@+id/constraintListPanel"
-        android:layout_width="260dp"
-        android:layout_height="match_parent"
-        android:layout_gravity="end"
+        android:layout_width="match_parent"
+        android:layout_height="260dp"
+        android:layout_gravity="bottom"
         android:orientation="vertical"
         android:background="#F2000000"
+        android:clickable="true"
         android:elevation="8dp"
         android:visibility="gone">
 
         <LinearLayout
+            android:id="@+id/constraintListHeader"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingStart="12dp"
+            android:paddingStart="16dp"
             android:paddingEnd="4dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp"
             android:background="#FF1A1A1A">
 
             <TextView
@@ -401,6 +399,19 @@
                 android:textColor="@color/white"
                 android:textSize="15sp"
                 android:textStyle="bold"/>
+
+            <!-- Tutamak: ortada, "çekilebilir" işareti -->
+            <View
+                android:layout_width="36dp"
+                android:layout_height="4dp"
+                android:background="@drawable/bg_drag_handle"
+                android:importantForAccessibility="no"/>
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"/>
+
 
             <ImageButton
                 android:id="@+id/btnConstraintListAll"

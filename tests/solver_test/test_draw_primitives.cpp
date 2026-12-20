@@ -835,8 +835,44 @@ static void test_ellipse_constraints_appear_in_the_list_panel() {
     check(box.geometricConstraints.empty(), "Silinmeli");
 }
 
+// Eğriler yakınlaştırınca çokgen görünmesin (2026-12-19): parça sayısı ekrandaki büyüklüğe göre, kirişin eğriden sapması
+// <= 0,25 piksel. Dosyaya yazılan `segments` ve şeklin geometrisi değişmez.
+static void test_curve_segments_follow_zoom() {
+    printf("test_curve_segments_follow_zoom\n");
+    float& ppu = BasicShape::pixelsPerUnit();
+    const float ppu0 = ppu;
+    auto sagPx = [&](double r, double sweep, int n) { return r * ppu * (1.0 - std::cos(std::fabs(sweep) / n / 2.0)); };
+    ShapeBox box;
+    Ring* ring = box.create_ring(10, 20, 50, 2.0f, 64, 1, 1, 1);
+    Ellipse* el = box.create_ellipse(0, 0, 80, 5, 2.0f, 64, 1, 1, 1);
+    box.reloadGPU();
+    Basic_Arc arc(0, 0, 50, 0, 0, 50, 2.0f, 1, 1, 1);
+    arc.setupGPU();
+    const std::string before = box.save();
+    for (float zoom : {0.01f, 1.0f, 10.0f, 50.0f}) {
+        ppu = 5.4f * zoom;
+        ring->draw(0); el->draw(0); arc.draw(0);
+        const std::string z = "zoom " + std::to_string(zoom);
+        check(sagPx(50, 2 * M_PI, ring->body->getGpuSegments()) <= 0.2501, z + ": daire sapması <= 0,25 piksel");
+        check(sagPx(80, 2 * M_PI, el->body->getGpuSegments()) <= 0.2501, z + ": elips sapması <= 0,25 piksel");
+        check(sagPx(50, arc.getSweepAngle(), arc.getGpuSegments()) <= 0.2501, z + ": yay sapması <= 0,25 piksel");
+    }
+    const int big = ring->body->getGpuSegments();
+    ppu = 5.4f; ring->draw(0);
+    check(big > 64 && ring->body->getGpuSegments() < big, "uzaklaştırınca parça sayısı geri iner");
+    // Yay: sürüklemede updateGeometry ile verilen geometri, yakınlaştırmadaki yeniden kurulumda bozulmaz.
+    arc.updateGeometry(5, 6, 30, 1.0, 2.0);
+    ppu = 5.4f * 50; arc.draw(0);
+    check(arc.getRadius() == 30 && arc.getStartAngle() == 1.0 && arc.getSweepAngle() == 2.0, "yay geometrisi korunur");
+    ppu = 1e30f; ring->draw(0);
+    check(ring->body->getGpuSegments() <= 2 * BasicShape::kMaxCurveSegments, "parça sayısı sınırlı");
+    check(box.save() == before && ring->segments == 64, "dosya içeriği değişmez");
+    ppu = ppu0;
+}
+
 void register_draw_primitives() {
     RUN(test_rect_edge_body_drag_resizes_both_ways);
+    RUN(test_curve_segments_follow_zoom);
     RUN(test_polygon_triangle_edge_body_drag_smooth);
     RUN(test_rect_creates_constrained_rectangle);
     RUN(test_rect_corner_drag_preserves_rectangle);

@@ -563,6 +563,15 @@ Java_com_ms_simplesketch_NativeLib_zoomToFit(JNIEnv *env, jobject thiz) {
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_setBottomInset(JNIEnv *env, jobject thiz, jfloat px) {
+    SceneLock lock(sceneMutex());
+    if (g_renderer == nullptr) return;
+    REC("INSET %.9g %.9g", g_renderer->getBottomInset(), px);
+    g_renderer->setBottomInset(px);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_deleteSelected(JNIEnv *env, jobject thiz) {
     SceneLock lock(sceneMutex());
     REC("DELETE");

@@ -1,0 +1,5 @@
+• Açı ölçüsü: yazdığınız sayı her yerde aynı görünür, yeni açıda çizgi kısa yoldan döner; 180° ve üstü düzgün çalışır.
+• Yayın yarıçapı serbestse şekil artık sürükleyince hareket ediyor.
+• Daire ve yaylar yakınlaştırınca da pürüzsüz görünür.
+• Kısıt listesi artık ekranın altında açılır; başlığından çekip boyunu ayarlayabilir, açıkken çizmeye devam edebilirsiniz.
+• Aynı yere düşen kısıt simgeleri üst üste binmez, yan yana dizilir.

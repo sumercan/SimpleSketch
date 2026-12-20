@@ -51,6 +51,8 @@ class NativeLib {
     external fun recalculateAll()
     // Kamerayı çizimin tamamı ekrana sığacak biçimde konumlandırır (bkz. GLESRenderer::zoomToFit)
     external fun zoomToFit()
+    // Tuvalin altını örten panelin yüksekliği (px): çizim üstte kalan alana kayar (bkz. GLESRenderer::setBottomInset)
+    external fun setBottomInset(px: Float)
 
     // ── Kısıtlama Listesi paneli ────────────────────────────────────────────
     // Satır biçimi: kind|index|iconKey|label|hidden  (bkz. ConstraintList.h)

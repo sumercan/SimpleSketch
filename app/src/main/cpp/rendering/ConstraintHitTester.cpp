@@ -246,10 +246,23 @@ bool ConstraintHitTester::constraintAngleWedge(const GeometricConstraint& gc,
         auto* lineB = dynamic_cast<Line*>(gc.shapeB);
         if (!lineB) return false;
         float bdx = lineB->x2 - lineB->x1, bdy = lineB->y2 - lineB->y1;
-        float denom = ldx * bdy - ldy * bdx;
-        if (std::fabs(denom) <= 1e-6f) return false;
-        float t = ((lineB->x1 - lineA->x1) * bdy - (lineB->y1 - lineA->y1) * bdx) / denom;
-        vx = lineA->x1 + ldx * t; vy = lineA->y1 + ldy * t;
+        const float denom = ldx * bdy - ldy * bdx;
+        const float lenA = std::hypot(ldx, ldy), lenB = std::hypot(bdx, bdy);
+        if (lenA < 1e-6f || lenB < 1e-6f) return false;
+        // Köşe: buluşan uçlar. Kesişim noktası 180°'de (aynı doğrultu) YOKTUR ve yakınında uçar — ölçü kayboluyordu (2026-12-20).
+        float gap = 1e30f, jx = 0.0f, jy = 0.0f;
+        for (int ea = 0; ea < 2; ++ea) for (int eb = 0; eb < 2; ++eb) {
+            const float ax = ea ? lineA->x2 : lineA->x1, ay = ea ? lineA->y2 : lineA->y1;
+            const float bx = eb ? lineB->x2 : lineB->x1, by = eb ? lineB->y2 : lineB->y1;
+            const float d = std::hypot(ax - bx, ay - by);
+            if (d < gap) { gap = d; jx = (ax + bx) * 0.5f; jy = (ay + by) * 0.5f; }
+        }
+        if (gap < 1e-3f * std::min(lenA, lenB) || std::fabs(denom) <= 1e-5f * lenA * lenB) {
+            vx = jx; vy = jy;
+        } else {
+            const float t = ((lineB->x1 - lineA->x1) * bdy - (lineB->y1 - lineA->y1) * bdx) / denom;
+            vx = lineA->x1 + ldx * t; vy = lineA->y1 + ldy * t;
+        }
 
         // Yayın hangi yöne bakacağını çizgilerin GERÇEK (köşeye UZAK/kalan) uçlarına
         // göre belirle — x1/x2 depolama SIRASINA güvenme. 2026-08-24 teşhis logu bunu
@@ -271,6 +284,12 @@ bool ConstraintHitTester::constraintAngleWedge(const GeometricConstraint& gc,
         // olduğundan, köşeye yakın uç x1 mi x2 mi olduğuna göre görünürdeki gerçek
         // açıdan (nadiren) 180° farklı olabilir; buradaki hesap HER ZAMAN gerçek
         // gövdeler arasındaki görünür açıyı verir.
+        if (gc.angleView >= 0) {   // yan ve yön kısıtta saklı: tahmin yok
+            sweepRad = (float)(angleDisplayValueDeg(gc) * M_PI / 180.0) * ((gc.angleView & 2) ? -1.0f : 1.0f);
+            // Ters açılar eşit: bitişi B'nin gövdesine bakan ışın çifti seçilir.
+            if (std::cos((double)fromRad + sweepRad - toRad) < 0.0) fromRad += (float)M_PI;
+            return true;
+        }
         sweepRad = (float)std::remainder((double)(toRad - fromRad), 2.0 * M_PI);
         // Köşe oluşturmayan çizgilerde geniş yan yerine küçük yan ölçülür (gösterilir).
         if (std::fabs(sweepRad) > (float)M_PI * 0.5f && AngleConstraint::linesFormNoCorner(lineA, lineB)) {
@@ -278,16 +297,22 @@ bool ConstraintHitTester::constraintAngleWedge(const GeometricConstraint& gc,
             sweepRad = (float)std::remainder((double)(toRad - fromRad), 2.0 * M_PI);
         }
         return true;
-    } else if (gc.axisRef == CMC_AXIS_X) {
-        fromRad = 0.0f;
-        if (std::fabs(ldy) <= 1e-6f) return false;
-        float t = -lineA->y1 / ldy;
-        vx = lineA->x1 + ldx * t; vy = 0.0f;
-    } else if (gc.axisRef == CMC_AXIS_Y) {
-        fromRad = (float)M_PI * 0.5f;
-        if (std::fabs(ldx) <= 1e-6f) return false;
-        float t = -lineA->x1 / ldx;
-        vx = 0.0f; vy = lineA->y1 + ldy * t;
+    } else if (gc.axisRef == CMC_AXIS_X || gc.axisRef == CMC_AXIS_Y) {
+        const bool axX = gc.axisRef == CMC_AXIS_X;
+        fromRad = axX ? 0.0f : (float)M_PI * 0.5f;
+        const float len = std::hypot(ldx, ldy);
+        if (len < 1e-6f) return false;
+        // Menteşe ucu: ölçülen ışının başladığı uç.
+        const double ray = (axX ? 0.0 : M_PI * 0.5) + gc.value * M_PI / 180.0;
+        const bool startHinge = ldx * std::cos(ray) + ldy * std::sin(ray) >= 0.0;
+        const float hx = startHinge ? lineA->x1 : lineA->x2, hy = startHinge ? lineA->y1 : lineA->y2;
+        vx = axX ? hx : 0.0f; vy = axX ? 0.0f : hy;   // eksene (neredeyse) paralel: menteşenin eksendeki izdüşümü
+        const float across = axX ? ldy : ldx;
+        if (std::fabs(across) > 1e-5f * len) {
+            const float t = -(axX ? lineA->y1 : lineA->x1) / across;
+            const float ix = lineA->x1 + ldx * t, iy = lineA->y1 + ldy * t;
+            if (std::fabs(across) > 0.02f * len || std::hypot(ix - hx, iy - hy) <= len) { vx = axX ? ix : 0.0f; vy = axX ? 0.0f : iy; }
+        }
     } else return false;
 
     // YALNIZCA Line-Eksen dalı buraya düşer (Line-Line dalı yukarıda kendi gerçek-
@@ -297,6 +322,11 @@ bool ConstraintHitTester::constraintAngleWedge(const GeometricConstraint& gc,
     // hareket" seçimi 300° gibi bir reflex değer saklayabilir) yine de KISA yayı
     // göstermek için (-180°,180°] aralığına sarılır — çözücüye/gc.value'ya DOKUNULMAZ,
     // yalnızca GÖSTERİM.
+    if (gc.angleView >= 0) {   // ölçünün başladığı uç ve yön kısıtta saklı
+        if (gc.angleView & 1) fromRad += (float)M_PI;
+        sweepRad = (float)(angleDisplayValueDeg(gc) * M_PI / 180.0) * ((gc.angleView & 2) ? -1.0f : 1.0f);
+        return true;
+    }
     sweepRad = (float)std::remainder(gc.value * (double)M_PI / 180.0, 2.0 * M_PI);
     return true;
 }
@@ -305,11 +335,24 @@ float ConstraintHitTester::angleWedgeRadius(const GeometricConstraint& gc, float
     return effectiveLabelOffset(gc, kAngleWedgeRadPx / zoomLevel);
 }
 
-float ConstraintHitTester::angleDisplayValueDeg(const GeometricConstraint& gc) {
+double ConstraintHitTester::angleDisplayValueDeg(const GeometricConstraint& gc) {
     if (gc.shapeB == nullptr && gc.axisRef == CMC_GRIP) return gc.value; // Arc kendi açısı: CCW belirsizliği yok
+    if (gc.angleView >= 0) {
+        double v = gc.value - ((gc.angleView & 1) ? 180.0 : 0.0);
+        if (gc.angleView & 2) v = -v;
+        v = std::fmod(v, 360.0);
+        if (v < 0.0) v += 360.0;
+        return v > 360.0 - 1e-9 ? 0.0 : v;
+    }
+    const double shortSide = std::fabs(std::remainder(gc.value, 360.0));
     float vx, vy, fromRad, sweepRad;
-    if (!constraintAngleWedge(gc, vx, vy, fromRad, sweepRad)) return gc.value;
-    return std::fabs(sweepRad) * 180.0f / (float)M_PI;
+    if (!gc.shapeB || !constraintAngleWedge(gc, vx, vy, fromRad, sweepRad)) return shortSide;
+    // Çizgi-çizgi: çizilen yay hangi yandaysa (açı ya da bütünleri) onun SAKLANAN değerden türetilmiş tam karşılığı.
+    const double drawn = std::fabs((double)sweepRad) * 180.0 / M_PI;
+    constexpr double kMatchDeg = 0.05;
+    if (std::fabs(drawn - shortSide) <= kMatchDeg) return shortSide;
+    if (std::fabs(drawn - (180.0 - shortSide)) <= kMatchDeg) return 180.0 - shortSide;
+    return drawn;   // kısıt henüz sağlanmıyor (çözüm ortası): görünen açı
 }
 
 bool ConstraintHitTester::constraintIconAnchor(const GeometricConstraint& gc, int side, float zoomLevel,
@@ -336,8 +379,11 @@ bool ConstraintHitTester::constraintIconAnchor(const GeometricConstraint& gc, in
             if (!line) return false;
             float lx = line->x2 - line->x1, ly = line->y2 - line->y1;
             if (std::sqrt(lx * lx + ly * ly) < kMinLinePx / zoomLevel) return false;
-            outX = (line->x1 + line->x2) * 0.5f;
-            outY = (line->y1 + line->y2) * 0.5f;
+            // Çizgi boyunca, ortadan iki yana: 0, +1, -1, +2, -2…
+            const int   n = gc.iconSlot[side];
+            const float k = (n % 2 ? 1.0f : -1.0f) * (float)((n + 1) / 2) * kIconStepPx / (zoomLevel * std::sqrt(lx * lx + ly * ly));
+            outX = (line->x1 + line->x2) * 0.5f + lx * k;
+            outY = (line->y1 + line->y2) * 0.5f + ly * k;
             return true;
         }
         case GC_TANGENT: {
@@ -367,7 +413,7 @@ bool ConstraintHitTester::constraintIconAnchor(const GeometricConstraint& gc, in
             float cx, cy, r;
             if (!constraintCircleOf(side == 0 ? gc.shape : gc.shapeB, cx, cy, r)) return false;
             const float ang = 0.7853982f; // 45°, GC_RADIUS ölçü ikonuyla aynı varsayılan açı
-            outX = cx + r * std::cos(ang);
+            outX = cx + r * std::cos(ang) + gc.iconSlot[side] * kIconStepPx / zoomLevel;   // dışa doğru yan yana
             outY = cy + r * std::sin(ang);
             return true;
         }
@@ -375,7 +421,7 @@ bool ConstraintHitTester::constraintIconAnchor(const GeometricConstraint& gc, in
             if (side != 0 && side != 1) return false;
             float cx, cy, r;
             if (!constraintCircleOf(side == 0 ? gc.shape : gc.shapeB, cx, cy, r)) return false;
-            outX = cx; outY = cy; // merkezin KENDİSİ — çözüldükten sonra iki taraf çakışır
+            outX = cx + gc.iconSlot[side] * kIconStepPx / zoomLevel; outY = cy; // ilk simge merkezin KENDİSİ — çözüldükten sonra iki taraf çakışır
             return true;
         }
         // GC_FIXED_POINT: konum çözümü GC_POINT_ON_SHAPE ile BİREBİR AYNI (gc.shape'in

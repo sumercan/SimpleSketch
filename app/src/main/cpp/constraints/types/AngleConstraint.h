@@ -8,7 +8,9 @@ class Line;
 
 class AngleConstraint {
 public:
-    static bool addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMasterCategory axisRef, double valueDeg);
+    // ends: çizgi-çizgide açının ölçüldüğü uçlar (GeometricConstraint::angleEnds, a/b sırasıyla) — verilirse valueDeg yönüyle aynen
+    // uygulanır; -1 = şu an yakın uçlar ve v / 360−v'den az döndüreni.
+    static bool addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMasterCategory axisRef, double valueDeg, int ends = -1);
     // Çizgi–çizgi açı kaydını ÇÖZMEDEN ekler (değer seçimi addAngle ile aynı). Yalnızca geometriyi
     // zaten tam yerinde üreten araçlar için (Döndür): çağıran, bütün kayıtları ekledikten sonra
     // TEK çözüm + tutarlılık denetimi yapar. Her omurgada ayrı addAngle, 12 dişli çarkta 44 tam
@@ -65,6 +67,16 @@ public:
 
     // Kullanıcının dialogdan girdiği açı. Köşe yoksa değer gösterilen (küçük)
     // yana göre yorumlanır; tutmazsa öteki yan denenir. Olmazsa mevcut açıyı söyler.
+    // Arayüzden girilen çizgi-EKSEN açısı (kullanıcı kararları 2026-12-20). Eksen iki yöne uzanır; yazılan sayı (≤ 180) çizginin
+    // BULUNDUĞU yarıda uygulanır ve yazıldığı gibi görünür:
+    //   YENİ ölçü: eksenin artı ya da eksi ucundan ölçülen iki adaydan çizgiyi AZ DÖNDÜREN seçilir (sola yatık çizgiye 50
+    //              yazınca çizgi sağa devrilmez); eşitlikte artı uç.
+    //   DÜZENLEME: ölçü hangi uçtan gösteriliyorsa oradan ölçülmeye devam eder.
+    // Düzenlemede ölçünün YÖNÜ de korunur: 170 → 185 çizgiyi 180'in öbür yanına geçirir, yay yerinde kalır. Yeni ölçüde
+    // 180'den büyük sayı artı uçtan saat yönünün tersinedir.
+    static bool addAxisAngleFromUser(ShapeBox* box, Line* line, CoincidentMasterCategory axisRef, double typedDeg);
+    // Açı penceresinin önereceği değer: ölçü varsa görünen sayısı, yoksa şu anki açı (köşe yapmayanlarda ve eksende dar yan).
+    static double proposedAngleDeg(ShapeBox* box, Line* a, Line* b, CoincidentMasterCategory axisRef);
     static bool addAngleFromUser(ShapeBox* box, Shape* a, Shape* b, CoincidentMasterCategory axisRef, double valueDeg);
 };
 

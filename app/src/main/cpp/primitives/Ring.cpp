@@ -15,6 +15,7 @@ Basic_Ring::Basic_Ring(double x, double y, double radius, float thickness, int s
     this->radius = radius;
     this->thickness = thickness;
     this->segments = segments;
+    this->gpuSegments = segments > 0 ? segments : 1;
     this->r = r;
     this->g = g;
     this->b = b;
@@ -22,36 +23,29 @@ Basic_Ring::Basic_Ring(double x, double y, double radius, float thickness, int s
     this->shape_type = ShapeType::BODY_RING;
 }
 
+// Çemberin şerit köşeleri (gpuSegments parça). Kalınlığı shader normal yönünde verir.
+std::vector<float> Basic_Ring::buildVertices() const {
+    std::vector<float> vertices;
+    vertices.reserve((gpuSegments + 1) * 16);
+    for (int i = 0; i <= gpuSegments; i++) {
+        const double angle = 2.0 * M_PI * i / gpuSegments;
+        const float nx = (float) cos(angle), ny = (float) sin(angle);   // merkezden dışarı
+        const float vx = (float) (x + radius * cos(angle));
+        const float vy = (float) (y + radius * sin(angle));
+        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, nx, ny});
+        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -nx, -ny});
+    }
+    return vertices;
+}
+
 // GPU verilerini hazırla ve GPU'ya gönder
 void Basic_Ring::initGPU() {
     releaseGPU();   // önceki VAO / VBO (bu bağlamınsa) silinir — bkz. BasicShape::releaseGPU
 
-    std::vector<float> vertices;
-    float startAngle = 0;
-    float endAngle = 2 * M_PI;
-    float angleStep = (endAngle - startAngle) /(float) segments;
-
-    for (int i = 0; i <= segments; i++) {
-        float angle = startAngle + (float) i * angleStep;
-        float cosA = cos(angle);
-        float sinA = sin(angle);
-
-        // aPos: Yayın tam orta hattındaki koordinat
-        float vx = (float)(x + radius * cosA);
-        float vy = (float)(y + radius * sinA);
-
-        // aNormal: Merkezden dışarıya doğru olan yön
-        float nx = cosA;
-        float ny = sinA;
-
-        // Vertex 1: Üst (Normal yönü)
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, nx, ny});
-        // Vertex 2: Alt (Normalin tersi yönü)
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -nx, -ny});
-    }
+    const std::vector<float> vertices = buildVertices();
 
     // VAO ve VBO işlemleri...
-    // Toplam nokta sayısı: (segments + 1) * 2
+    // Toplam nokta sayısı: (gpuSegments + 1) * 2
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
     stampGPU();
@@ -83,12 +77,20 @@ void Basic_Ring::clearGPU() {
 
 // Şekli çiz
 void Basic_Ring::draw(GLuint shaderID) {
+    const int n = curveSegments(radius, 2.0 * M_PI, segments, gpuSegments);
+    if (n != gpuSegments && VBO != 0) {
+        gpuSegments = n;
+        const std::vector<float> vertices = buildVertices();
+        glBindBuffer(GL_ARRAY_BUFFER, VBO);
+        glBufferData(GL_ARRAY_BUFFER, (int) vertices.size() * (int) sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
     glUniform1i(glGetUniformLocation(shaderID, "uIsSelected"), isSelected);
     glUniform1i(glGetUniformLocation(shaderID, "uIsConstrained"), parent && parent->isFullyConstrained);
     glUniform1i(glGetUniformLocation(shaderID, "uIsConstruction"), parent && parent->isConstruction);
     glBindVertexArray(this->VAO);
     // Her segment için 2 nokta + kapanış için 2 nokta
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, (segments + 1) * 2);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, (gpuSegments + 1) * 2);
     glBindVertexArray(0);
 }
 
@@ -116,27 +118,7 @@ void Basic_Ring::updateGeometry(double cx, double cy, double newRadius) {
     this->y = cy;
     this->radius = newRadius;
 
-    std::vector<float> vertices;
-    float startAngle = 0;
-    float endAngle = 2 * M_PI;
-    float angleStep = (endAngle - startAngle) /(float) segments;
-
-    for (int i = 0; i <= segments; i++) {
-        float angle = startAngle + (float) i * angleStep;
-
-        // aPos: Yayın tam orta hattındaki koordinat
-        float vx = (float)(x + radius * cos(angle));
-        float vy = (float)(y + radius * sin(angle));
-
-        // aNormal: Merkezden dışarıya doğru olan yön
-        float nx = cos(angle);
-        float ny = sin(angle);
-
-        // Vertex 1: Üst (Normal yönü)
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, nx, ny});
-        // Vertex 2: Alt (Normalin tersi yönü)
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -nx, -ny});
-    }
+    const std::vector<float> vertices = buildVertices();
 
     if (VBO != 0) {
         glBindBuffer(GL_ARRAY_BUFFER, VBO);

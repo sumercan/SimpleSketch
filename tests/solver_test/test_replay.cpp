@@ -153,6 +153,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
         if (op == "RMCON") { int k, i; ss >> k >> i; if (box.removeConstraintFromList((char)k, i)) { box.reloadGPU(); box.pushState(); } continue; }
         if (op == "SELCON") { int k, i; ss >> k >> i; box.selectShapesOfConstraint((char)k, i); continue; }
         if (op == "RECALC") { box.recalculateAll(); box.reloadGPU(); box.pushState(); continue; }
+        if (op == "INSET") { float a, b; ss >> a >> b; r->assumeBottomInset(a); r->setBottomInset(b); continue; }
         if (op == "FIT") { r->zoomToFit(); continue; }
         if (op == "DELETE") { box.deleteSelected(); box.reloadGPU(); r->onSceneReplaced(); continue; }
         if (op == "CONSTR") { box.toggleConstructionSelected(); continue; }

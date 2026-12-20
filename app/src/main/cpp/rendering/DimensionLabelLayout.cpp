@@ -3,6 +3,7 @@
 #include "Text7SegmentRenderer.h"
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -222,9 +223,35 @@ bool DimensionLabelLayout::labelBox(ShapeBox* box, const GeometricConstraint& gc
     return true;
 }
 
+// Aynı yere düşen simgelerin sırası (bkz. GeometricConstraint::iconSlot): çizgide Paralel + Eş Uzunluk (orta nokta),
+// daire / yayda Eş Yarıçap (45°), Eş Merkezli'de ortak merkez (iki taraf aynı noktada → aynı sıra).
+static void assignIconSlots(std::vector<GeometricConstraint>& gcs) {
+    std::unordered_map<Shape*, int> onLine, onCircle;
+    struct Center { float x, y, tol; int count; };
+    std::vector<Center> centers;
+    for (auto& gc : gcs) {
+        gc.iconSlot[0] = gc.iconSlot[1] = 0;
+        if (gc.type == GC_PARALLEL || gc.type == GC_EQUAL_LENGTH) {
+            gc.iconSlot[0] = onLine[gc.shape]++;
+            gc.iconSlot[1] = onLine[gc.shapeB]++;
+        } else if (gc.type == GC_EQUAL_RADIUS) {
+            gc.iconSlot[0] = onCircle[gc.shape]++;
+            gc.iconSlot[1] = onCircle[gc.shapeB]++;
+        } else if (gc.type == GC_CONCENTRIC) {
+            float x, y, r;
+            if (!ConstraintHitTester::constraintCircleOf(gc.shape, x, y, r)) continue;
+            auto it = std::find_if(centers.begin(), centers.end(), [&](const Center& c) {
+                return std::hypot(c.x - x, c.y - y) <= std::max(c.tol, 1e-3f * r); });
+            if (it == centers.end()) it = centers.insert(centers.end(), Center{x, y, 1e-3f * r, 0});
+            gc.iconSlot[0] = gc.iconSlot[1] = it->count++;
+        }
+    }
+}
+
 void DimensionLabelLayout::layout(ShapeBox* box, float zoomLevel, const Box* view) {
     if (!box || zoomLevel <= 0.0f) return;
     auto& gcs = box->geometricConstraints;
+    assignIconSlots(gcs);
     std::vector<Box> placed;
     placed.reserve(gcs.size());
     const float px = 1.0f / zoomLevel;

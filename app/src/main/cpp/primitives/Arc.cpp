@@ -5,6 +5,7 @@
 #include "Arc.h"
 #include "Point.h"
 #include "Utils.h"
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -44,8 +45,6 @@ Basic_Arc::Basic_Arc(double cx, double cy, double sx, double sy, double ex, doub
     this->endX = ex;
     this->endY = ey;
     this->thickness = thickness;
-    this->maxSegments = 90;
-    this->activeSegments = 10;
     this->r = r;
     this->g = g;
     this->b = b;
@@ -76,6 +75,21 @@ Basic_Arc::Basic_Arc(double cx, double cy, double sx, double sy, double ex, doub
     this->endY   = cy + this->radius * sin(this->endAngle);
 }
 
+// Yayın şerit köşeleri (gpuSegments parça). Kalınlığı shader normal yönünde verir.
+std::vector<float> Basic_Arc::buildVertices() const {
+    std::vector<float> vertices;
+    vertices.reserve((gpuSegments + 1) * 16);
+    for (int i = 0; i <= gpuSegments; i++) {
+        const double angle = startAngle + sweepAngle * i / gpuSegments;
+        const float nx = (float) cos(angle), ny = (float) sin(angle);
+        const float vx = (float) (centerX + radius * cos(angle));
+        const float vy = (float) (centerY + radius * sin(angle));
+        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, nx, ny});
+        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -nx, -ny});
+    }
+    return vertices;
+}
+
 // GPU verilerini hazırla ve GPU'ya gönder
 void Basic_Arc::initGPU() {
     releaseGPU();   // önceki VAO / VBO (bu bağlamınsa) silinir — bkz. BasicShape::releaseGPU
@@ -104,8 +118,7 @@ void Basic_Arc::initGPU() {
     stampGPU();
     glBindVertexArray(VAO);
     glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    int maxByteSize = (maxSegments + 1) * 2 * 8 * (int)sizeof(float);
-    glBufferData(GL_ARRAY_BUFFER, maxByteSize, nullptr, GL_DYNAMIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, (gpuSegments + 1) * 2 * 8 * (int) sizeof(float), nullptr, GL_DYNAMIC_DRAW);
 
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
@@ -130,15 +143,22 @@ void Basic_Arc::clearGPU() {
 
 // Şekli çiz
 void Basic_Arc::draw(GLuint shaderID) {
-    int countToDraw = (activeSegments + 1) * 2;
-    // En az 4 vertex (1 segment) olmadan çizim yapma
-    if (countToDraw < 4) return;
-
+    // Yeniden kurulum initGPU ile YAPILMAZ: initGPU açıları startX/endX'ten türetir, updateGeometry onları güncellemez.
+    // En az parça sayısı süpürme açısıyla orantılı (tam çember 90), en az 10.
+    const int minSeg = std::clamp((int) (90.0 * std::fabs(sweepAngle) / (2.0 * M_PI)), 10, 90);
+    const int n = curveSegments(radius, sweepAngle, minSeg, gpuSegments);
+    if (n != gpuSegments && VBO != 0) {
+        gpuSegments = n;
+        const std::vector<float> vertices = buildVertices();
+        glBindBuffer(GL_ARRAY_BUFFER, VBO);
+        glBufferData(GL_ARRAY_BUFFER, (int) vertices.size() * (int) sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
     glUniform1i(glGetUniformLocation(shaderID, "uIsSelected"), isSelected);
     glUniform1i(glGetUniformLocation(shaderID, "uIsConstrained"), parent && parent->isFullyConstrained);
     glUniform1i(glGetUniformLocation(shaderID, "uIsConstruction"), parent && parent->isConstruction);
     glBindVertexArray(this->VAO);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, (activeSegments + 1) * 2);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, (gpuSegments + 1) * 2);
     glBindVertexArray(0);
 }
 
@@ -182,38 +202,8 @@ void Basic_Arc::updateGeometry(double cx, double cy, double _r, double sa, doubl
     this->centerX = cx; this->centerY = cy;
     this->radius = _r; this->startAngle = sa; this->sweepAngle = sw;
 
-    // 1. Açıya göre kaç segment kullanılacağını hesapla (Maksimum 90)
-    // 360 derece (2PI) için 90 segment ise, oranlama yapıyoruz:
-    double ratio = std::fabs(sweepAngle) / (2.0 * M_PI);
-    this->activeSegments = (int)((double) maxSegments * ratio);
-    if (activeSegments < 10) activeSegments = 10; // Çok küçük yaylarda bile minimum kalite
-    if (activeSegments > maxSegments) activeSegments = maxSegments;
-
-    std::vector<float> vertices;
-    double angleStep = sweepAngle / (double) activeSegments;
-
-    for (int i = 0; i <= activeSegments; i++) {
-        double angle = startAngle + (double)i * angleStep;
-        float cosA = (float)cos(angle);
-        float sinA = (float)sin(angle);
-
-        float vx = (float)(centerX + radius * cos(angle));
-        float vy = (float)(centerY + radius * sin(angle));
-
-        // Shader kalınlığı normal ile yaptığı için koordinatlar aynı kalıyor
-        // Vertex 1 (Üst)
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, cosA, sinA});
-        // Vertex 2 (Alt)
-        vertices.insert(vertices.end(), {vx, vy, 0.0f, r, g, b, -cosA, -sinA});
-    }
-
-    int maxByteSize =(maxSegments + 1) * 2 * 8 * (int) sizeof(float);
-    if (vertices.size() * sizeof(float) > maxByteSize) {
-        LOGE("HATA: Yay verisi ayrılan bellekten büyük! Segments: %d", activeSegments);
-        return;
-    }
-
-    // 2. Sadece oluşturduğumuz veriyi buffer'ın başına yaz
+    if (VBO == 0) return;
+    const std::vector<float> vertices = buildVertices();
     glBindBuffer(GL_ARRAY_BUFFER, VBO);
     glBufferSubData(GL_ARRAY_BUFFER, 0, (int) vertices.size() * (int) sizeof(float), vertices.data());
     glBindBuffer(GL_ARRAY_BUFFER, 0);

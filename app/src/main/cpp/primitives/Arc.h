@@ -5,6 +5,7 @@
 #ifndef SIMPLE_SKETCH_ARC_H
 #define SIMPLE_SKETCH_ARC_H
 
+#include <vector>
 #include "Shape.h"
 #include "Point.h"
 
@@ -15,8 +16,8 @@ private:
     double radius;
     double startAngle, endAngle, sweepAngle; // yayın başlangıç ve bitiş açısı
     float thickness = 1.0f;
-    int maxSegments = 90;
-    int activeSegments = 10;
+    int gpuSegments = 10;   // ekrandaki parça sayısı (dosyaya yazılmaz; bkz. BasicShape::curveSegments)
+    std::vector<float> buildVertices() const;
     float r, g, b;
     bool isFullCircle;
     // Vertex/normal sayısını da tutalım ki glBufferSubData'da boyut bilelim
@@ -53,6 +54,7 @@ public:
     void setSweepAngle(double _sweepAngle){sweepAngle = _sweepAngle;}
     void setRadius(double _radius){radius = _radius;}
     SelectionResult hitTest(float worldX, float worldY, float tolerance) override;
+    [[nodiscard]] int getGpuSegments() const { return gpuSegments; }
     void updateGeometry(double cx, double cy, double _r, double sa, double sw);
 };
 

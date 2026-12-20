@@ -641,7 +641,9 @@ DragSolver::Result DragSolver::solveFrame(ShapeBox* box, Shape* moved, ShapeType
         w.assign(sys.x.size(), kWIdle);
         for (const auto& kv : sys.indexOf) {
             if (kv.first.first != moved) { if (welded.count(kv.first.first)) w[kv.second] = ownW; continue; }
-            const bool grip = ConstraintSolver::isDragChannelFixed(moved, kv.first.second, part);
+            bool grip = ConstraintSolver::isDragChannelFixed(moved, kv.first.second, part);
+            // Gövdeden yarıçapı çekilen yay: yalnız yarıçap parmağı izler, açıları kısıtlar belirler (bkz. Shape::dragFreesArcSweeps).
+            if (part == BODY_ARC && moved->dragFreesArcSweeps && kv.first.second >= 3) grip = false;
             w[kv.second] = (grip && fingerSoft && !sys.bodyGrabLine) ? kWFinger : ownW;   // gövde: tutulan nokta satırı
         }
     };
@@ -789,8 +791,9 @@ DragSolver::Result DragSolver::solveFrame(ShapeBox* box, Shape* moved, ShapeType
         return t;
     };
     auto buildSys = [&](bool phase2, ConstraintSystem& sys) {
-        if (phase2) ConstraintSolver::buildUnknownVector(box, moved, nullptr, false, NONE, sys);
-        else        ConstraintSolver::buildUnknownVector(box, moved, moved, false, part, sys);
+        const bool freeSweeps = moved && moved->dragFreesArcSweeps;
+        if (phase2) ConstraintSolver::buildUnknownVector(box, moved, nullptr, false, NONE, sys, freeSweeps);
+        else        ConstraintSolver::buildUnknownVector(box, moved, moved, false, part, sys, freeSweeps);
         sys.dragging = true; sys.idleAnchored = true; sys.x0 = sys.x;
         if (phase2 && bodyFinger && part == BODY_LINE && dynamic_cast<Line*>(moved) && sys.subgraphSet.count(moved)) {
             sys.bodyGrabLine = moved; sys.bodyGrabAlong = box->bodyDragGrabS * box->bodyDragLen0; sys.bodyGrabH = box->bodyDragGrabH;

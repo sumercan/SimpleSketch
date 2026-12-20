@@ -1,4 +1,5 @@
 #include "ModeDispatcher.h"
+#include "../constraints/solver/ConstraintSolver.h"
 #include "../constraints/ConstraintList.h"
 #include "GLES_Renderer.h"
 #include "../rendering/ConstraintHitTester.h"
@@ -258,6 +259,14 @@ void ModeDispatcher::processPendingUpdates(GLESRenderer* r) {
     if (r->nextUpdate.active) {
         Shape* s = r->nextUpdate.shape;
         ShapeType part = r->nextUpdate.part;
+        if (s && s->dragFreesArcSweeps && dynamic_cast<Arc*>(s) && (part == START_POINT || part == END_POINT)) {
+            // Yay ucundan çekmek öbür ucun açısını donuk tutar; bu yayda iki uç birlikte oynamak zorunda. Aynı köşedeki çizgi ucu
+            // sürüklenir (aynı nokta; hangisinin seçildiği dokunuşa bağlıydı: sağ köşe oynuyor, sol köşe oynamıyordu).
+            const int gi = r->box->findGroupFor(s, part);
+            if (gi >= 0)
+                for (const auto& m : r->box->coincidentGroups[gi].members)
+                    if (dynamic_cast<Line*>(m.first) && (m.second == START_POINT || m.second == END_POINT)) { s = m.first; part = m.second; break; }
+        }
 
         // BODY_LINE/BODY_ARC/BODY_ELLIPSE şeklin TÜMÜNÜ öteler (tüm grip'lerini birlikte
         // taşır). Karar ShapeBox::isBodyDragBlockedByPin'de (CoincidentConstraint) — test düzeneği
@@ -362,7 +371,12 @@ void ModeDispatcher::processPendingUpdates(GLESRenderer* r) {
         };
 
         CoincidentMasterCategory pinCat = r->box->gripPinCategory(s, part);
-        if (pinCat != CMC_GRIP) {
+        auto* sweepArc = (part == BODY_ARC && s->dragFreesArcSweeps && !r->box->isRadiusLocked(s)) ? dynamic_cast<Arc*>(s) : nullptr;
+        if (sweepArc) {
+            // Öteleyemeyen yay (bkz. Shape::dragFreesArcSweeps): gövdeden çekmek Daire'deki gibi yarıçapı değiştirir.
+            const double nr = std::hypot(r->nextUpdate.x - sweepArc->getCenterX(), r->nextUpdate.y - sweepArc->getCenterY());
+            if (nr > 1e-6) sweepArc->setRadiusKeepingAngles(nr);
+        } else if (pinCat != CMC_GRIP) {
             s->updateFromGrip(part, r->nextUpdate.x, r->nextUpdate.y,
                               r->inputHandler->dragOffsetX, r->inputHandler->dragOffsetY);
             if (pinCat == CMC_AXIS_X || pinCat == CMC_AXIS_Y) {
@@ -396,11 +410,10 @@ void ModeDispatcher::processPendingUpdates(GLESRenderer* r) {
         }
         if (!r->box->enforceConstraintsStrict(s, part)) {
             restoreDrag();
-        } else if (part == CENTER_POINT_RING && undoValid) {
-            auto* ring = dynamic_cast<Ring*>(s);
-            if (ring && ring->isConstruction) {
-                translateConstructionPolygonWith(r->box, ring, undoX, undoY);
-            }
+        } else {
+            ConstraintSolver::recordJointSidesAfterDrag(r->box, s);
+            auto* ring = (part == CENTER_POINT_RING && undoValid) ? dynamic_cast<Ring*>(s) : nullptr;
+            if (ring && ring->isConstruction) translateConstructionPolygonWith(r->box, ring, undoX, undoY);
         }
         r->nextUpdate.active = false;
     }

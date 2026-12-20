@@ -633,7 +633,9 @@ void ConstraintSolver::evalResiduals(ShapeBox* box, const ConstraintSystem& sys,
                 double a2x = liveChannel(refLine,2), a2y = liveChannel(refLine,3);
                 auto dist2 = [](double px,double py,double qx,double qy){ double dx=px-qx,dy=py-qy; return dx*dx+dy*dy; };
 
+                const int rotBit = rotLine == lineB ? 2 : 1, refBit = rotLine == lineB ? 1 : 2;   // bkz. GeometricConstraint::angleEnds
                 pivotIsStart = linePivotIsStart(box, rotLine, refLine, [&]() {
+                    if (gc.angleEnds >= 0) return (gc.angleEnds & rotBit) == 0;
                     double dStart = std::min(dist2(bx1_0,by1_0,a1x,a1y), dist2(bx1_0,by1_0,a2x,a2y));
                     double dEnd   = std::min(dist2(bx2_0,by2_0,a1x,a1y), dist2(bx2_0,by2_0,a2x,a2y));
                     return dStart <= dEnd;
@@ -650,6 +652,7 @@ void ConstraintSolver::evalResiduals(ShapeBox* box, const ConstraintSystem& sys,
                 // sayısal repro ile doğrulandı, bkz. tests/solver_test
                 // test_angle_between_regular_polygon_edges_uses_interior_convention).
                 bool refPivotIsStart = linePivotIsStart(box, refLine, rotLine, [&]() {
+                    if (gc.angleEnds >= 0) return (gc.angleEnds & refBit) == 0;
                     double dA1 = std::min(dist2(a1x,a1y,bx1_0,by1_0), dist2(a1x,a1y,bx2_0,by2_0));
                     double dA2 = std::min(dist2(a2x,a2y,bx1_0,by1_0), dist2(a2x,a2y,bx2_0,by2_0));
                     return dA1 <= dA2;
@@ -677,6 +680,8 @@ void ConstraintSolver::evalResiduals(ShapeBox* box, const ConstraintSystem& sys,
                 }
                 // Menteşe TOPOLOJİK: tam bir ucu eksene / orijine çivili ise o uç (mesafe sezgisi yalnız yedek) — bkz.
                 // AngleConstraint::axisHingeByPin (2026-11-20).
+                // Kısıtta saklı uç tahminden önce gelir: 180'den (eksene paralel) 30'a inerken tahmin öbür ucu seçip çizgiyi ters çeviriyordu.
+                if (gc.angleEnds >= 0) pivotIsStart = (gc.angleEnds & 1) == 0;
                 const int pinHinge = AngleConstraint::axisHingeByPin(box, lineA);
                 if (pinHinge != 0) pivotIsStart = pinHinge > 0;
             }

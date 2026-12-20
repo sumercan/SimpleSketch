@@ -566,6 +566,9 @@ public:
     static double subgraphResidualRatio(ShapeBox* box, Shape* anchor);
     // Çizgi–yay eklemlerinin tarafını şimdi kaydet (ShapeBox::pushState; recalculateAll ile aynı kural).
     static void recordJointSides(ShapeBox* box);
+    // Kabul edilen sürükleme karesi: `dragged`ın bileşenindeki eklemlerin tarafı YENİDEN yazılır. Parmakla teğet konumun ötesine
+    // geçirilen köşe, kayıt eski tarafta kaldığı için çizim açılınca geri sıçrıyordu (ölçüldü: 2.76 birim, 2026-12-20).
+    static void recordJointSidesAfterDrag(ShapeBox* box, Shape* dragged);
 
     // K1 (2026-11-28): uzak hedefe bağlamadan ÖNCE uç (s, part) goal()'e (her karede yeniden sorulur) götürülür: alt-graf
     // serbestse (sabitleyicisi yok, `frozen`ı içermiyor) rijit öteleme, değilse sürükleme kareleri. Kısıt eklenmeden

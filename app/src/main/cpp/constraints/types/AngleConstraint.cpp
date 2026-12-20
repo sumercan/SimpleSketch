@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <set>
 #include "../../utils/Lang.h"
+#include "../../rendering/ConstraintHitTester.h"
 
 bool AngleConstraint::isAngleLocked(const ShapeBox* box, Shape* shape) {
     if (!box || !shape) return false;
@@ -60,7 +61,7 @@ double AngleConstraint::pickLeastMotionValue(double aDx, double aDy, double bDx,
 // olmadan `pickLeastMotionValue`'nun ölçtüğü "az hareket" residual'ın GERÇEKTE
 // hedeflediği açıyla TUTARSIZ oluyordu (2026-08-25, düzgün çokgen kenarları arasına
 // açı verme hatasının kök nedeni — residual tarafında da AYNI düzeltme var).
-static void pivotAwayVector(const Line* line, const Line* other, double& outDx, double& outDy) {
+static bool nearEndIsEnd(const Line* line, const Line* other) {
     auto dist2 = [](double px, double py, double qx, double qy) {
         double dx = px - qx, dy = py - qy; return dx * dx + dy * dy;
     };
@@ -68,8 +69,42 @@ static void pivotAwayVector(const Line* line, const Line* other, double& outDx, 
                          dist2(line->x1, line->y1, other->x2, other->y2));
     double d2 = std::min(dist2(line->x2, line->y2, other->x1, other->y1),
                          dist2(line->x2, line->y2, other->x2, other->y2));
-    if (d2 < d1) { outDx = line->x1 - line->x2; outDy = line->y1 - line->y2; }
-    else         { outDx = line->x2 - line->x1; outDy = line->y2 - line->y1; }
+    return d2 < d1;
+}
+
+static void awayVector(const Line* line, bool pivotIsEnd, double& outDx, double& outDy) {
+    if (pivotIsEnd) { outDx = line->x1 - line->x2; outDy = line->y1 - line->y2; }
+    else            { outDx = line->x2 - line->x1; outDy = line->y2 - line->y1; }
+}
+
+static void pivotAwayVector(const Line* line, const Line* other, double& outDx, double& outDy) {
+    awayVector(line, nearEndIsEnd(line, other), outDx, outDy);
+}
+
+// Açının ölçüldüğü uçlar, şu anki geometriden (bkz. GeometricConstraint::angleEnds).
+static int nearEnds(const Line* a, const Line* b) {
+    return (nearEndIsEnd(a, b) ? 1 : 0) | (nearEndIsEnd(b, a) ? 2 : 0);
+}
+
+// b'nin a'ya göre yönlü açısı (saat yönünün tersi, 0…360), verilen uçlardan.
+static double signedAngleFromEndsDeg(const Line* a, const Line* b, int ends) {
+    double aDx, aDy, bDx, bDy;
+    awayVector(a, ends & 1, aDx, aDy);
+    awayVector(b, ends & 2, bDx, bDy);
+    if (std::hypot(aDx, aDy) < 1e-9 || std::hypot(bDx, bDy) < 1e-9) return 0.0;
+    const double d = std::atan2(aDx * bDy - aDy * bDx, aDx * bDx + aDy * bDy) * 180.0 / M_PI;
+    return d < 0.0 ? d + 360.0 : d;
+}
+
+static double lineLineAngleFromEndsDeg(const Line* a, const Line* b, int ends) {
+    double aDx, aDy, bDx, bDy;
+    awayVector(a, ends & 1, aDx, aDy);
+    awayVector(b, ends & 2, bDx, bDy);
+    const double la = std::sqrt(aDx * aDx + aDy * aDy), lb = std::sqrt(bDx * bDx + bDy * bDy);
+    if (la < 1e-9 || lb < 1e-9) return 0.0;
+    double c = (aDx * bDx + aDy * bDy) / (la * lb);
+    c = std::max(-1.0, std::min(1.0, c));
+    return (std::acos(c) * 180.0 / M_PI);
 }
 
 int AngleConstraint::axisHingeByPin(const ShapeBox* box, Shape* line) {
@@ -100,16 +135,75 @@ double AngleConstraint::currentLineAxisAngleDeg(const ShapeBox* box, Line* line,
     return deg;
 }
 
+static GeometricConstraint* findLineAngle(ShapeBox* box, const Shape* a, const Shape* b, CoincidentMasterCategory axisRef) {
+    for (auto& gc : box->geometricConstraints) {
+        if (gc.type != GC_ANGLE) continue;
+        if (b ? ((gc.shape == a && gc.shapeB == b) || (gc.shape == b && gc.shapeB == a))
+              : (gc.shape == a && !gc.shapeB && gc.axisRef == axisRef)) return &gc;
+    }
+    return nullptr;
+}
+
+static double wrap360(double d) {
+    d = std::fmod(d, 360.0);
+    if (d < 0.0) d += 360.0;
+    return d >= 360.0 ? 0.0 : d;
+}
+
+// Yazılan sayının geometriye çevrilmesi — çizgi-çizgi ve çizgi-eksen için TEK kural (bkz. GeometricConstraint::angleView).
+struct AngleTarget { double value; int view; };
+
+// `current` = ölçülen ışınlar arası yönlü açı (0…360, saat yönünün tersi). `old` varsa yan ve yön ondan; yoksa `free` (eksen ya
+// da köşe yapmayan çizgiler) ise az döndüren aday, köşede ışınlar arası (iç) açı.
+static AngleTarget angleTarget(double typed, double current, const GeometricConstraint* old, bool oldReversed, bool free) {
+    const auto target = [&](bool opposite, bool clockwise) {
+        return wrap360((clockwise ? -typed : typed) + (opposite ? 180.0 : 0.0));
+    };
+    const auto turn = [&](bool opposite, bool clockwise) { return std::fabs(std::remainder(target(opposite, clockwise) - current, 360.0)); };
+    const double curSigned = std::remainder(current, 360.0);
+    // Aynı doğrultuda yön belirsiz; yuvarlama gürültüsü seçmesin → saat yönünün tersi.
+    constexpr double kSideTolDeg = 1e-3;
+    bool clockwise = curSigned < -kSideTolDeg && curSigned > -180.0 + kSideTolDeg, opposite = false;
+    if (old) {
+        double sweep = 0.0;
+        float vx, vy, from, sw;
+        if (old->angleView >= 0) sweep = ConstraintHitTester::angleDisplayValueDeg(*old) * ((old->angleView & 2) ? -1.0 : 1.0);
+        else if (ConstraintHitTester::constraintAngleWedge(*old, vx, vy, from, sw)) sweep = sw * 180.0 / M_PI;
+        else sweep = curSigned;
+        clockwise = old->angleView >= 0 ? (old->angleView & 2) != 0 : sweep < 0.0;
+        if (oldReversed) { sweep = -sweep; clockwise = !clockwise; }
+        opposite = std::fabs(std::remainder(sweep - current, 360.0)) > 90.0;
+    } else if (free && typed <= 180.0) {
+        double best = turn(false, clockwise);
+        const bool cw0 = clockwise;
+        for (int k = 1; k < 4; ++k) {
+            const bool o = (k & 1) != 0, c = (k & 2) ? !cw0 : cw0;
+            if (turn(o, c) < best - 1e-6) { best = turn(o, c); opposite = o; clockwise = c; }
+        }
+    } else if (free) clockwise = false;
+    return {target(opposite, clockwise), (opposite ? 1 : 0) | (clockwise ? 2 : 0)};
+}
+
+bool AngleConstraint::addAxisAngleFromUser(ShapeBox* box, Line* line, CoincidentMasterCategory axisRef, double typedDeg) {
+    if (!box || !line) return false;
+    if (typedDeg < 0.0 || typedDeg >= 360.0) return addAngleFromUser(box, line, nullptr, axisRef, typedDeg);   // reddeder
+    const GeometricConstraint* old = findLineAngle(box, line, nullptr, axisRef);
+    const AngleTarget t = angleTarget(typedDeg, old ? old->value : currentLineAxisAngleDeg(box, line, axisRef), old, false, true);
+    if (!addAngleFromUser(box, line, nullptr, axisRef, t.value)) return false;
+    if (auto* gc = findLineAngle(box, line, nullptr, axisRef)) gc->angleView = t.view;
+    return true;
+}
+
+double AngleConstraint::proposedAngleDeg(ShapeBox* box, Line* a, Line* b, CoincidentMasterCategory axisRef) {
+    if (!box || !a) return 0.0;
+    if (const auto* old = findLineAngle(box, a, b, axisRef)) return ConstraintHitTester::angleDisplayValueDeg(*old);
+    if (b) return displayLineLineAngleDeg(a, b);
+    const double deg = std::fabs(std::remainder(currentLineAxisAngleDeg(box, a, axisRef), 360.0));
+    return std::min(deg, 180.0 - deg);
+}
+
 double AngleConstraint::currentLineLineAngleDeg(const Line* a, const Line* b) {
-    if (!a || !b) return 0.0;
-    double aDx, aDy, bDx, bDy;
-    pivotAwayVector(a, b, aDx, aDy);
-    pivotAwayVector(b, a, bDx, bDy);
-    const double la = std::sqrt(aDx * aDx + aDy * aDy), lb = std::sqrt(bDx * bDx + bDy * bDy);
-    if (la < 1e-9 || lb < 1e-9) return 0.0;
-    double c = (aDx * bDx + aDy * bDy) / (la * lb);
-    c = std::max(-1.0, std::min(1.0, c));
-    return (std::acos(c) * 180.0 / M_PI);
+    return (a && b) ? lineLineAngleFromEndsDeg(a, b, nearEnds(a, b)) : 0.0;
 }
 
 bool AngleConstraint::linesFormNoCorner(const Line* a, const Line* b) {
@@ -288,68 +382,68 @@ bool AngleConstraint::addAngleFromUser(ShapeBox* box, Shape* a, Shape* b, Coinci
         return false;
     }
 
-    const double raw = currentLineLineAngleDeg(la, lb);
-    const double shown = displayLineLineAngleDeg(la, lb);
+    const GeometricConstraint* old = findLineAngle(box, a, b, axisRef);
     const bool noCorner = linesFormNoCorner(la, lb);
-    // Dialog küçük yanı gösterdiyse girilen küçük değer de o yana aittir.
-    const double first = (shown != raw && valueDeg > 0.0 && valueDeg < 90.0) ? 180.0 - valueDeg : valueDeg;
+    // Ölçülen uçlar bütün düzenleme boyunca SABİT (adımlı yaklaşmada çizgi dönerken "yakın uç" değişir, anlam 180° kayardı).
+    int ends = nearEnds(la, lb);
+    if (old && old->angleEnds >= 0 && noCorner)
+        ends = old->shape == a ? old->angleEnds : ((old->angleEnds & 1) << 1) | ((old->angleEnds & 2) >> 1);
+    const double shown = proposedAngleDeg(box, la, lb, axisRef);
+    if (valueDeg < 0.0 || valueDeg >= 360.0) return false;
+    const double raw = signedAngleFromEndsDeg(la, lb, ends);
+    const AngleTarget goal = angleTarget(valueDeg, raw, old, old && old->shape != a, noCorner);
+    old = nullptr;   // aşağıdaki denemeler kısıt listesini yeniden kurar
+    const double first = goal.value;
+    const auto applied = [&](int view) {
+        if (auto* gc = findLineAngle(box, a, b, axisRef)) gc->angleView = view;
+        return true;
+    };
+    const double unwrapped = raw + std::remainder(first - raw, 360.0);   // en KISA dönüş
+    const auto stepAdd = [&](double v) {
+        // son adım: tam istenen değer
+        return addAngle(box, a, b, axisRef, std::fabs(v - unwrapped) < 1e-12 ? first : wrap360(v), ends);
+    };
+    bool timedOut = false;
     // Büyük değişiklik (> kAngleStepDeg) önce SÜREKLİ yoldan: ince uyarlamalı yaklaşma. 2026-11-20 ölçümü (dört çubuk): iki ucu da
     // hareketli açıda (krank–biyel iletim açısı) tek seferlik çözüm 35 ulaşılabilir hedefin 24'ünü REDDEDİYOR (% 69) ve 2'sinde TERS
     // dala oturuyor; adımlı yaklaşma 35 / 35, 0 ters dal. Zemine bağlı açılarda sonuç aynı (zaten sürekli dal). Yaklaşma olmazsa
     // sahne aynen geri gelir ve eski yol (tek seferlik → pah gevşetme → eski adımlı) çalışır.
-    if (first >= 0.0 && first < 360.0) {
-        const double delta = std::remainder(first - raw, 360.0);   // en KISA dönüş
-        if (std::fabs(delta) > kAngleStepDeg) {
-            const double goal = raw + delta;
-            auto stepAdd = [&](double v) {
-                double w = std::fmod(v, 360.0); if (w < 0.0) w += 360.0;
-                if (std::fabs(v - goal) < 1e-12) w = first;   // son adım: tam istenen değer
-                return addAngle(box, a, b, axisRef, w);
-            };
-            bool timedOut = false;
-            if (DimensionalConstraints::stepToValue(box, a, b, raw, goal, box->pendingConstraintWarning, stepAdd, &timedOut, kAngleStepDeg)) return true;
-            box->pendingConstraintWarning.clear();
-        }
+    if (std::fabs(unwrapped - raw) > kAngleStepDeg) {
+        if (DimensionalConstraints::stepToValue(box, a, b, raw, unwrapped, box->pendingConstraintWarning, stepAdd, &timedOut, kAngleStepDeg)) return applied(goal.view);
+        box->pendingConstraintWarning.clear();
+        timedOut = false;
     }
-    if (addAngle(box, a, b, axisRef, first)) return true;
+    const auto addOnce = [&]() { return addAngle(box, a, b, axisRef, first, ends); };
+    if (addOnce()) return applied(goal.view);
     const std::string failure = box->pendingConstraintWarning;
-    if (noCorner && first > 0.0 && first < 180.0 && addAngle(box, a, b, axisRef, 180.0 - first)) return true;
+    // Köşe yapmayan çizgiler: öbür (bütünler) yan da yazılan sayıyı sağlar.
+    if (noCorner && addAngle(box, a, b, axisRef, wrap360(first + 180.0), ends)) return applied(goal.view ^ 1);
     // Pahlı bir köşenin açısını DOLAYLI değiştiren düzenleme: önce UCUZ tek deneme, pahlar gevşetilmiş
     // (adımlı yaklaşmadan önce — bkz. DimensionalConstraints addWithContinuation).
-    if (!failure.empty() && first >= 0.0 && first <= 180.0 &&
-        DimensionalConstraints::retryWithChamfersRelaxed(box, a, b, [&]() { return addAngle(box, a, b, axisRef, first); }))
-        return true;
+    if (!failure.empty() && DimensionalConstraints::retryWithChamfersRelaxed(box, a, b, addOnce)) return applied(goal.view);
     box->pendingConstraintWarning = failure;
 
-    // Tek çözümde yakınsamayan büyük değişiklik: iç açı üzerinden adım adım (ham gc.value
-    // 360-değer seçimiyle yön değiştirebildiği için başlangıç olarak kullanılamaz).
-    bool timedOut = false;
-    if (!failure.empty() && first >= 0.0 && first <= 180.0 && first != raw &&
-        DimensionalConstraints::stepToValue(box, a, b, raw, first, failure,
-            [&](double v) { return addAngle(box, a, b, axisRef, v); }, &timedOut)) {
-        return true;
-    }
+    // Tek çözümde yakınsamayan büyük değişiklik: adım adım.
+    if (!failure.empty() && unwrapped != raw &&
+        DimensionalConstraints::stepToValue(box, a, b, raw, unwrapped, failure, stepAdd, &timedOut)) return applied(goal.view);
     if (timedOut) return false;   // süre mesajı bildirildi
 
     // Pahlı bir köşenin açısını DOLAYLI değiştiren düzenleme (35. teknik resim: tabana göre bacak
     // açısı, üst köşede pah): pahlar kesme mesafesini koruyarak gevşetilip yeniden denenir
     // (kullanıcı kararı 2026-11-12). Pahın KENDİ köşesine açı verme yukarıdaki addAngle'da ayrı ele alınır.
-    if (!failure.empty() && first >= 0.0 && first <= 180.0 &&
-        DimensionalConstraints::retryWithChamfersRelaxed(box, a, b, [&]() {
-            if (addAngle(box, a, b, axisRef, first)) return true;
-            return !box->pendingConstraintWarning.empty() && first != raw &&
-                   DimensionalConstraints::stepToValue(box, a, b, raw, first, box->pendingConstraintWarning,
-                       [&](double v) { return addAngle(box, a, b, axisRef, v); });
+    if (!failure.empty() && DimensionalConstraints::retryWithChamfersRelaxed(box, a, b, [&]() {
+            if (addOnce()) return true;
+            return !box->pendingConstraintWarning.empty() && unwrapped != raw &&
+                   DimensionalConstraints::stepToValue(box, a, b, raw, unwrapped, box->pendingConstraintWarning, stepAdd);
         }))
-        return true;
+        return applied(goal.view);
 
-    if (valueDeg >= 0.0 && valueDeg < 360.0) {
-        box->reportConstraintConflict(lang::isEnglish()
-                ? angleText(valueDeg) + "° cannot be applied; currently " + angleText(shown) +
-                  "° (other side " + angleText(180.0 - shown) + "°). Remove a constraint."
-                : angleText(valueDeg) + "° verilemiyor; şu an " + angleText(shown) +
-                  "° (diğer yan " + angleText(180.0 - shown) + "°). Bir kısıtı kaldırın.");
-    }
+    const double otherSide = std::fabs(180.0 - shown);
+    box->reportConstraintConflict(lang::isEnglish()
+            ? angleText(valueDeg) + "° cannot be applied; currently " + angleText(shown) +
+              "° (other side " + angleText(otherSide) + "°). Remove a constraint."
+            : angleText(valueDeg) + "° verilemiyor; şu an " + angleText(shown) +
+              "° (diğer yan " + angleText(otherSide) + "°). Bir kısıtı kaldırın.");
     return false;
 }
 
@@ -369,6 +463,7 @@ bool AngleConstraint::addLineLineAngleDeferred(ShapeBox* box, Shape* a, Shape* b
     pivotAwayVector(lb, la, bDx, bDy);
     valueDeg = pickLeastMotionValue(aDx, aDy, bDx, bDy, valueDeg);
     box->geometricConstraints.push_back({GC_ANGLE, a, b, NONE, NONE, valueDeg, CMC_GRIP});
+    box->geometricConstraints.back().angleEnds = nearEnds(la, lb);
     return true;
 }
 
@@ -394,7 +489,7 @@ bool AngleConstraint::arcEndIsBound(const ShapeBox* box, const Shape* arc, Shape
     return false;
 }
 
-bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMasterCategory axisRef, double valueDeg) {
+bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMasterCategory axisRef, double valueDeg, int ends) {
     if (!box || a == nullptr) return false;
     box->pendingConstraintWarning.clear();
 
@@ -472,6 +567,17 @@ bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMast
         }
     }
 
+    if (!b) {
+        // Eksende menteşe ucu: düzenlemede ESKİ ölçüyü sağlayan uç, yeni ölçüde eksene yakın (ya da çivili) uç.
+        auto* la0 = static_cast<Line*>(a);
+        const double dx = la0->x2 - la0->x1, dy = la0->y2 - la0->y1, base = axisRef == CMC_AXIS_X ? 0.0 : 90.0;
+        const GeometricConstraint* old = findLineAngle(box, a, nullptr, axisRef);
+        // Eksene paralel yeni çizgide iki uç eşit uzaklıkta: istenen yönle uyuşan uç (çözücünün eşitlik kuralı).
+        const double off = axisRef == CMC_AXIS_X ? std::fabs(la0->y1) - std::fabs(la0->y2) : std::fabs(la0->x1) - std::fabs(la0->x2);
+        const bool tie = axisHingeByPin(box, la0) == 0 && std::fabs(off) <= ConstraintSolver::kAxisHingeTieRatio * std::hypot(dx, dy);
+        const double ray = (base + (old ? old->value : tie ? valueDeg : currentLineAxisAngleDeg(box, la0, axisRef))) * M_PI / 180.0;
+        ends = dx * std::cos(ray) + dy * std::sin(ray) >= 0.0 ? 0 : 1;
+    }
     box->geometricConstraints.erase(
         std::remove_if(box->geometricConstraints.begin(), box->geometricConstraints.end(),
             [a, b](const GeometricConstraint& gc) {
@@ -498,12 +604,16 @@ bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMast
         auto* lb0 = dynamic_cast<Line*>(b);
         if (la0 && lb0) {
             double aDx, aDy, bDx, bDy;
-            pivotAwayVector(la0, lb0, aDx, aDy);
-            pivotAwayVector(lb0, la0, bDx, bDy);
-            valueDeg = pickLeastMotionValue(aDx, aDy, bDx, bDy, valueDeg);
+            if (ends < 0) {
+                ends = nearEnds(la0, lb0);
+                awayVector(la0, ends & 1, aDx, aDy);
+                awayVector(lb0, ends & 2, bDx, bDy);
+                valueDeg = pickLeastMotionValue(aDx, aDy, bDx, bDy, valueDeg);
+            }
         }
     }
     box->geometricConstraints.push_back({GC_ANGLE, a, b, NONE, NONE, valueDeg, axisRef});
+    box->geometricConstraints.back().angleEnds = ends;
     // b zaten kendi H/V kilidine sahipken a değilse GERÇEKTEN sabit olan b'yi dondur —
     // aksi halde formül a'yı (gerçekte serbest olan) sabit sanıp b'yi (gerçekte sabit
     // olan, H/V'ye aykırı bir yöne) döndürmeye çalışır, her zaman sahte bir çelişkiyle

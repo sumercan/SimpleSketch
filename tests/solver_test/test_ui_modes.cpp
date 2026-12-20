@@ -1371,6 +1371,367 @@ static void test_ruler_view_matches_touch_mapping() {
     check(near(l->x1, l->y1, 0) && near(l->x2, l->y2, 1), "cetvelin gosterdigi yer = dokunulan piksel (0.01 px)");
 }
 
+// Alttan açılan kısıt listesi (2026-12-19): çizim panelin üstünde ortalanır, panel kapanınca görünüm eski yerine döner.
+static void test_bottom_inset_shifts_view_and_restores() {
+    printf("test_bottom_inset_shifts_view_and_restores\n");
+    ShapeBox box; UiSession s(box);
+    box.create_ring(10, 20, 30, 2.0f, 64, 1, 1, 1); box.pushState(); s.frame();
+    GLESRenderer& r = s.u.r;
+    double a[5], b[5], c[5];
+    r.zoomToFit(); r.getRulerView(a);
+    r.setBottomInset(600); r.getRulerView(b);
+    check(std::fabs(b[2] - (a[2] - 300)) < 0.1 && std::fabs(b[1] - a[1]) < 0.1 && b[0] == a[0], "panel açılınca çizim yarı yükseklik yukarı kayar");
+    r.handleZoom(500, 500, 2.0f); r.getRulerView(b);
+    r.setBottomInset(250); r.setBottomInset(0); r.getRulerView(c);
+    check(std::fabs(c[2] - (b[2] + 300)) < 0.1, "yakınlaştırıp boyutlandırdıktan sonra da kapanınca aynı piksel kadar döner");
+    r.setBottomInset(600); r.zoomToFit(); r.getRulerView(b);
+    double top = b[2] - 50 * b[0], bottom = b[2] + 10 * b[0];   // dairenin üstü y=50, altı y=-10
+    float h; { double full[5]; r.setBottomInset(0); r.getRulerView(full); h = (float)(2 * full[2] - 40 * full[0]); }
+    check(std::fabs((top + bottom) / 2 - (h - 600) / 2) < 0.2, "Ekrana Sığdır boş alanın ortasına yerleştirir");
+    check(top > 0 && bottom < h - 600, "çizim panelin arkasında kalmaz");
+    r.setBottomInset(NAN); r.setBottomInset(-5); r.setBottomInset(1e9f);
+    check(r.getBottomInset() == 0, "geçersiz yükseklik yok sayılır");
+}
+
+// Kullanıcı bildirimi (2026-12-19, telefon): dört daire, eş yarıçap 1↔2, 1↔3, 2↔4. 1↔2 gizlenince ekranda bir şey
+// değişmiyordu: iki simgesi de 1↔3 ve 2↔4'ün simgelerinin TAM altındaydı.
+static void test_shared_shape_icons_do_not_overlap() {
+    printf("test_shared_shape_icons_do_not_overlap\n");
+    using P = std::pair<float, float>;
+    auto anchors = [](ShapeBox& b, float zoom) {
+        DimensionLabelLayout::layout(&b, zoom);
+        std::vector<std::vector<P>> out;
+        for (const auto& gc : b.geometricConstraints) {
+            std::vector<P> v;
+            for (int side = 0; side < 2; ++side) { float x, y; if (ConstraintHitTester::constraintIconAnchor(gc, side, zoom, x, y)) v.push_back({x, y}); }
+            out.push_back(v);
+        }
+        return out;
+    };
+    auto minGap = [](const std::vector<std::vector<P>>& a) {   // FARKLI kısıtların simgeleri arası en küçük uzaklık
+        float m = 1e9f;
+        for (size_t i = 0; i < a.size(); ++i) for (size_t j = i + 1; j < a.size(); ++j)
+            for (auto& p : a[i]) for (auto& q : a[j]) m = std::min(m, std::hypot(p.first - q.first, p.second - q.second));
+        return m;
+    };
+    {
+        ShapeBox box; UiSession s(box);
+        Ring* r[4];
+        for (int k = 0; k < 4; ++k) r[k] = box.create_ring(k % 2 ? 60 : -60, k < 2 ? 60 : -60, 20 + k, 2.0f, 64, 1, 1, 1);
+        check(box.addRadius(r[0], 20) && box.addEqualRadius(r[0], r[1]) && box.addEqualRadius(r[0], r[2]) && box.addEqualRadius(r[1], r[3]), "kurulum");
+        for (float zoom : {0.5f, 1.0f, 10.0f}) {
+            auto a = anchors(box, zoom);
+            a.erase(a.begin());   // yarıçap ölçüsü simge değil
+            check(minGap(a) >= 6.0f / zoom, "eş yarıçap simgeleri üst üste binmez");
+        }
+        const auto before = anchors(box, 1.0f);
+        box.geometricConstraints[1].hidden = true;
+        check(anchors(box, 1.0f) == before, "birini gizlemek ötekilerin yerini değiştirmez");
+        box.geometricConstraints[1].hidden = false;
+        // Kısıtlama Sil: ikinci simgeye dokunmak O kısıtı siler (1↔3, ilk daire üzerindeki ikinci simge).
+        const P t = before[2][0];
+        s.setMode(DELETE_CONSTRAINT); s.tap(t.first, t.second);
+        int left13 = 0; for (auto& gc : box.geometricConstraints) if (gc.shape == r[0] && gc.shapeB == r[2]) ++left13;
+        check(left13 == 0 && box.geometricConstraints.size() == 3, "simgeye dokunmak yalnız o kısıtı siler");
+    }
+    {
+        ShapeBox box;
+        Line* l[3]; for (int k = 0; k < 3; ++k) l[k] = box.create_line(-40, 30.0 * k, 40, 30.0 * k + k, 2.0f, 1, 1, 1);
+        check(box.addParallel(l[0], l[1]) && box.addEqualLength(l[0], l[1]) && box.addEqualLength(l[0], l[2]), "çizgi kurulumu");
+        check(minGap(anchors(box, 1.0f)) >= 6.0f, "paralel ve eş uzunluk simgeleri üst üste binmez");
+        Ring* c[3]; for (int k = 0; k < 3; ++k) c[k] = box.create_ring(200 + k, 200, 10 + 10 * k, 2.0f, 64, 1, 1, 1);
+        check(box.addConcentric(c[0], c[1]) && box.addConcentric(c[1], c[2]), "eş merkez kurulumu");
+        check(minGap(anchors(box, 1.0f)) >= 6.0f, "eş merkezli simgeleri üst üste binmez");
+    }
+}
+
+// Açı her yerde AYNI sayı (kullanıcı 2026-12-20: "30 derece yaptım, kısıt listesinde 330 görüyorum"): tuval etiketi, düzenleme
+// penceresi ve kısıt listesi kısa açıyı gösterir; seçim sırası ve uç yönü sonucu değiştirmez. Saklanan değer 330 olabilir.
+static const GeometricConstraint* onlyAngle(const ShapeBox& box) {
+    const GeometricConstraint* g = nullptr;
+    for (const auto& gc : box.geometricConstraints) if (gc.type == GC_ANGLE) { if (g) return nullptr; g = &gc; }
+    return g;
+}
+static bool editOnlyAngle(UiSession& s, double v, bool useDefault) {
+    const GeometricConstraint* g = onlyAngle(s.box);
+    if (!g) return false;
+    s.exitToSelect();
+    s.u.r.beginDimensionEdit((int)(g - s.box.geometricConstraints.data())); s.frame();
+    return s.answer(useDefault ? s.dialogDefault() : v);
+}
+static void test_angle_shown_same_everywhere_line_line() {
+    printf("test_angle_shown_same_everywhere_line_line\n");
+    for (int variant = 0; variant < 8; ++variant) {
+        ShapeBox box; UiSession s(box);
+        const double ex = 80 * std::cos(0.7), ey = 80 * std::sin(0.7);
+        (variant & 1) ? box.create_line(90, 0, 0, 0, 2, 1, 1, 1) : box.create_line(0, 0, 90, 0, 2, 1, 1, 1);
+        (variant & 2) ? box.create_line(ex, ey, 0, 0, 2, 1, 1, 1) : box.create_line(0, 0, ex, ey, 2, 1, 1, 1);
+        s.setMode(ANGLE);
+        if (variant & 4) { s.tap(ex / 2, ey / 2); s.tap(60, 0); } else { s.tap(60, 0); s.tap(ex / 2, ey / 2); }
+        check(s.answer(30.0), "Açı penceresi açılmalı");
+        const GeometricConstraint* g = onlyAngle(box);
+        check(g != nullptr, "Açı eklenmeli"); if (!g) continue;
+        const double stored = g->value;
+        const std::string list = ConstraintList::describe(&box);
+        check(list.find("Açı 30°") != std::string::npos && list.find("330") == std::string::npos, "Kısıt listesi 30° yazmalı: " + list);
+        check(ConstraintHitTester::angleDisplayValueDeg(*g) == 30.0, "Tuval ve pencere değeri tam 30 olmalı");
+        std::vector<double> before, after;
+        auto coords = [&](std::vector<double>& out) { for (Shape* sh : box.shapes) if (auto* l = dynamic_cast<Line*>(sh)) out.insert(out.end(), {l->x1, l->y1, l->x2, l->y2}); };
+        coords(before);
+        check(editOnlyAngle(s, 0, true), "Değiştirmeden Uygula");
+        coords(after);
+        double moved = 0; for (size_t i = 0; i < before.size(); ++i) moved = std::max(moved, std::fabs(after[i] - before[i]));
+        check(moved < 1e-9, "Değiştirmeden Uygula sahneyi oynatmamalı");
+        g = onlyAngle(box); check(g && std::fabs(g->value - stored) < 1e-9, "Saklanan değer aynı kalmalı");
+    }
+}
+
+// Çizgi-eksen: pencere kısa açıyla açılır; değiştirmeden Uygula çizgiyi eksenin öbür yanına AYNALAMAMALI (330 → 30 oluyordu).
+// 180'e kadar yazılan değer çizginin bulunduğu yanda kalır, 180'den büyük yazılan yönlü açıdır (saat 3 = 0, saat 12 = 90).
+static void test_axis_angle_edit_keeps_line_side() {
+    printf("test_axis_angle_edit_keeps_line_side\n");
+    const double D2R = M_PI / 180.0;
+    for (int ax = 0; ax < 2; ++ax) for (int pinned = 0; pinned < 2; ++pinned) for (double dir : {25.0, 155.0, 205.0, 335.0}) {
+        const double base = ax ? 90.0 : 0.0;
+        const bool below = dir > 180.0;
+        ShapeBox box; UiSession s(box);
+        Line* l = box.create_line(0, 0, 80 * std::cos((base + dir) * D2R), 80 * std::sin((base + dir) * D2R), 2, 1, 1, 1);
+        if (pinned) box.addFixedPoint(l, START_POINT, 0, 0);
+        auto relDir = [&] { return std::atan2(l->y2 - l->y1, l->x2 - l->x1) / D2R - base; };
+        auto expectDir = [&](double shown, const std::string& what) {
+            const double want = below ? 360.0 - shown : shown;
+            check(std::fabs(std::remainder(relDir() - want, 360.0)) < 1e-6, what + ": çizgi kendi yanında kalmalı");
+            const GeometricConstraint* g = onlyAngle(box);
+            check(g && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*g) - shown) < 1e-10, what + ": gösterilen açı girilen sayı olmalı");
+        };
+        s.setMode(ANGLE); s.tap(l->x2 / 2, l->y2 / 2); if (ax) s.tap(0, 70); else s.tap(70, 0);
+        check(s.dialogOpen() && std::fabs(s.dialogDefault() - 25.0) < 1e-4, "Yeni açı penceresi eksenle dar açıyı önermeli");
+        const double first = (dir > 90 && dir < 270) ? 150.0 : 30.0;
+        check(s.answer(first), "Açı uygulanmalı"); expectDir(first, "Yeni açı");
+        check(editOnlyAngle(s, 0, true), "Değiştirmeden Uygula"); expectDir(first, "Değiştirmeden Uygula");
+        const std::string list = ConstraintList::describe(&box);
+        check(list.find(first == 30.0 ? "Açı 30°" : "Açı 150°") != std::string::npos, "Liste aynı sayıyı yazmalı: " + list);
+        check(editOnlyAngle(s, 40.123456789, false), "40.123456789 yaz"); expectDir(40.123456789, "Düzenleme");
+        // Düzenleme ölçünün yönünü korur; 180'i geçince çizgi aynı yönde dönmeye devam eder, yazılan sayı görünür.
+        for (double v : {170.0, 180.0, 185.0, 200.0, 330.0, 180.0, 30.0}) {
+            check(editOnlyAngle(s, v, false) && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*onlyAngle(box)) - v) < 1e-9, "Eksen: yazılan sayı görünmeli");
+            const double want = below ? -v : v;
+            check(std::fabs(std::remainder(relDir() - want, 360.0)) < 1e-5, "Eksen: yön korunmalı " + std::to_string(v) + " → " + std::to_string(relDir()));
+            float vx, vy, from, sweep;
+            check(ConstraintHitTester::constraintAngleWedge(*onlyAngle(box), vx, vy, from, sweep) && std::fabs(std::fabs(sweep) / D2R - v) < 0.01 &&
+                  std::hypot(vx, vy) < 100, "Eksen: yay 180'de de çizilmeli");
+            check(editOnlyAngle(s, 0, true) && std::fabs(std::remainder(relDir() - want, 360.0)) < 1e-5, "Eksen: değiştirmeden Uygula yerinde kalır");
+        }
+    }
+}
+
+// KULLANICI 2026-12-20 (emülatör): iki çizgide 175 yazdı 5 göründü, sonra 85 yazdı 95 göründü. Uçlar birleşik değil (≈ 0.01
+// boşluk); yan her seferinde geometriden tahmin ediliyordu. Kural: ne yazıldıysa etiket, yay, pencere ve liste ONU gösterir;
+// kaydet/yükle ve geri al/ileri al sonrası da.
+static void test_angle_typed_value_is_the_shown_value() {
+    printf("test_angle_typed_value_is_the_shown_value\n");
+    const double seq[] = {30, 175, 85, 120, 90, 60, 179.5, 5, 95, 90, 100, 185, 150, 330, 40.123456789, 270, 45};
+    const double R2D = 180.0 / M_PI;
+    for (int scene = 0; scene < 5; ++scene) for (int order = 0; order < 2; ++order) {
+        ShapeBox box; UiSession s(box);
+        Line *a = nullptr, *b = nullptr; bool corner = false;
+        switch (scene) {
+            case 0: a = box.create_line(-62.96295928955078, 115.64814758300781, 57.40740203857422, 115.64814758300781, 2, 1, 1, 1);   // kullanıcının çizgileri
+                    b = box.create_line(-62.963197906479174, 115.64687551475666, 34.92745853661205, 59.12967866615104, 2, 1, 1, 1); corner = true; break;
+            case 1: a = box.create_line(80, 0, 0, 0, 2, 1, 1, 1); b = box.create_line(0, 0, 60, 45, 2, 1, 1, 1); corner = true; break;       // tam köşe
+            case 2: a = box.create_line(-60, 0, 60, 0, 2, 1, 1, 1); b = box.create_line(-45, -30, 50, 33, 2, 1, 1, 1); break;                  // X kesişme
+            case 3: a = box.create_line(-60, 0, 60, 0, 2, 1, 1, 1); b = box.create_line(10, 20, 50, 60, 2, 1, 1, 1); break;                    // dokunmayan
+            default: a = box.create_line(0, 0, 80, 0, 2, 1, 1, 1); b = box.create_line(60, -40, 0, 0, 2, 1, 1, 1); corner = true; break;      // uçlar ters sırada
+        }
+        Line* first = order ? b : a; Line* second = order ? a : b;
+        for (double v : seq) {
+            const std::string tag = "sahne " + std::to_string(scene) + " sıra " + std::to_string(order) + " yazılan " + std::to_string(v);
+            if (!onlyAngle(box)) {
+                s.setMode(ANGLE);
+                auto tapOn = [&](Line* l, double t) { s.tap(l->x1 + (l->x2 - l->x1) * t, l->y1 + (l->y2 - l->y1) * t); };
+                tapOn(first, 0.8); tapOn(second, 0.7);
+                check(s.answer(v), tag + ": yeni açı");
+            } else check(editOnlyAngle(s, v, false), tag + ": düzenleme");
+            auto verify = [&](const std::string& when) {
+                const GeometricConstraint* g = onlyAngle(box);
+                check(g != nullptr, tag + when + ": açı durmalı"); if (!g) return;
+                check(std::fabs(ConstraintHitTester::angleDisplayValueDeg(*g) - v) < 1e-9, tag + when + ": gösterilen " + std::to_string(ConstraintHitTester::angleDisplayValueDeg(*g)));
+                float vx, vy, from, sweep;
+                check(ConstraintHitTester::constraintAngleWedge(*g, vx, vy, from, sweep) && std::fabs(std::fabs(sweep) * R2D - v) < 0.01, tag + when + ": çizilen yay yazılan açı olmalı");
+            };
+            verify("");
+            auto* la = dynamic_cast<Line*>(box.shapes[0]); auto* lb = dynamic_cast<Line*>(box.shapes[1]);
+            if (corner) {   // köşede görünen açı = çizgi gövdeleri arasındaki açı (bütünleri değil)
+                const double real = AngleConstraint::currentLineLineAngleDeg(la, lb);
+                check(std::fabs(real - (v > 180 ? 360 - v : v)) < 1e-4, tag + ": köşenin gerçek açısı " + std::to_string(real));
+            }
+            check(editOnlyAngle(s, 0, true), tag + ": değiştirmeden Uygula"); verify(" (değiştirmeden Uygula)");
+            const std::string saved = box.save(); check(box.load(saved), "yükleme"); s.frame(); verify(" (kaydet/yükle)");
+            check(box.save() == saved, tag + ": kaydet/yükle aynı kalmalı");
+        }
+        // Geri al / ileri al yanı da taşır.
+        s.exitToSelect();
+        check(editOnlyAngle(s, 175.0, false) && editOnlyAngle(s, 85.0, false), "175 sonra 85");
+        box.undo(); s.frame(); check(onlyAngle(box) && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*onlyAngle(box)) - 175.0) < 1e-9, "Geri al → 175");
+        box.redo(); s.frame(); check(onlyAngle(box) && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*onlyAngle(box)) - 85.0) < 1e-9, "İleri al → 85");
+    }
+}
+
+// KULLANICI 2026-12-20: X ekseninin üstünde sola yatık çizgiye 50 yazınca çizgi sağa devrildi (açı hep eksenin artı ucundan
+// ölçülüyordu). YENİ ölçü çizgiyi en az döndüren yana uygulanır; düzenleme görünen yanda kalır. Dokunmayan iki çizgide de aynı.
+static void test_new_angle_turns_line_the_least() {
+    printf("test_new_angle_turns_line_the_least\n");
+    const double D2R = M_PI / 180.0;
+    for (int ax = 0; ax < 2; ++ax) for (int rev = 0; rev < 2; ++rev) for (double dir : {20.0, 60.0, 100.0, 130.0, 160.0, 200.0, 250.0, 290.0, 340.0})
+        for (double typed : {10.0, 50.0, 85.0, 90.0, 95.0, 130.0, 170.0}) {
+            const double base = ax ? 90.0 : 0.0, th = (base + dir) * D2R;
+            // Yakın uç eksenden 1 birim uzakta (eksene değmiyor).
+            const double nx = ax ? (dir < 180 ? -1.0 : 1.0) : 0.0, ny = ax ? 0.0 : (dir < 180 ? 1.0 : -1.0);
+            const double fx = nx + 70 * std::cos(th), fy = ny + 70 * std::sin(th);
+            ShapeBox box; UiSession s(box);
+            Line* l = rev ? box.create_line(fx, fy, nx, ny, 2, 1, 1, 1) : box.create_line(nx, ny, fx, fy, 2, 1, 1, 1);
+            const std::string tag = std::string(ax ? "Y" : "X") + " yön " + std::to_string(dir) + " yazılan " + std::to_string(typed) + (rev ? " ters" : "");
+            s.setMode(ANGLE); s.tap((nx + fx) / 2, (ny + fy) / 2);
+            // Eksende çizgiden uzak bir noktaya dokun.
+            const double away = std::cos(dir * D2R) > 0 ? -70.0 : 70.0;
+            if (ax) s.tap(0, away); else s.tap(away, 0);
+            const double shortDir = dir > 180 ? 360 - dir : dir;
+            check(s.dialogOpen() && std::fabs(s.dialogDefault() - std::min(shortDir, 180 - shortDir)) < 1e-4, tag + ": öneri dar açı");
+            check(s.answer(typed), tag + ": uygulanmalı");
+            auto turn = [&] { double d = std::atan2(l->y2 - l->y1, l->x2 - l->x1) / D2R - base - dir - (rev ? 180.0 : 0.0); return std::fabs(std::remainder(d, 360.0)); };
+            const double least = std::min(std::fabs(typed - shortDir), std::fabs(180 - typed - shortDir));
+            check(std::fabs(turn() - least) < 1e-4, tag + ": en az dönüş " + std::to_string(least) + " yerine " + std::to_string(turn()));
+            auto shown = [&](double v, const char* when) {
+                const GeometricConstraint* g = onlyAngle(box); float vx, vy, from, sweep;
+                check(g && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*g) - v) < 1e-9 &&
+                      ConstraintHitTester::constraintAngleWedge(*g, vx, vy, from, sweep) && std::fabs(std::fabs(sweep) / D2R - v) < 0.01, tag + when + ": etiket ve yay yazılan sayı olmalı");
+                // Yayın bir ucu eksende, öbürü çizginin doğrultusunda.
+                if (g && ConstraintHitTester::constraintAngleWedge(*g, vx, vy, from, sweep)) {
+                    const double line = std::atan2(l->y2 - l->y1, l->x2 - l->x1) / D2R;
+                    check(std::fabs(std::remainder(from / D2R - base, 180.0)) < 0.01 && std::fabs(std::remainder((from + sweep) / D2R - line, 180.0)) < 0.01, tag + when + ": yay eksenle çizgi arasında");
+                }
+            };
+            shown(typed, "");
+            const double before = turn();
+            check(editOnlyAngle(s, 0, true) && std::fabs(turn() - before) < 1e-6, tag + ": değiştirmeden Uygula yerinde"); shown(typed, " (Uygula)");
+            const double wider = typed < 90 ? typed + 5 : typed - 5;   // düzenleme: aynı yan, tam 5° döner
+            const double a0 = std::atan2(l->y2 - l->y1, l->x2 - l->x1) / D2R;
+            check(editOnlyAngle(s, wider, false), tag + ": düzenleme"); shown(wider, " (düzenleme)");
+            check(std::fabs(std::fabs(std::remainder(std::atan2(l->y2 - l->y1, l->x2 - l->x1) / D2R - a0, 360.0)) - 5.0) < 1e-4, tag + ": düzenleme 5° döndürmeli");
+        }
+    // Birbirine dokunmayan iki çizgi: 40° dar açı varken 130 yazınca 90° değil 10° dönmeli.
+    for (int order = 0; order < 2; ++order) {
+        ShapeBox box; UiSession s(box);
+        Line* a = box.create_line(-60, 0, 60, 0, 2, 1, 1, 1);
+        Line* b = box.create_line(0, 20, 50 * std::cos(40 * D2R), 20 + 50 * std::sin(40 * D2R), 2, 1, 1, 1);
+        Line* f = order ? b : a; Line* g2 = order ? a : b;
+        s.setMode(ANGLE); s.tap((f->x1 + f->x2 * 3) / 4, (f->y1 + f->y2 * 3) / 4); s.tap((g2->x1 + g2->x2 * 3) / 4, (g2->y1 + g2->y2 * 3) / 4);
+        check(s.answer(130.0), "Dokunmayan çizgiler: 130");
+        const double rel = std::remainder((std::atan2(b->y2 - b->y1, b->x2 - b->x1) - std::atan2(a->y2 - a->y1, a->x2 - a->x1)) / D2R, 360.0);
+        check(std::fabs(rel - 50.0) < 1e-4 && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*onlyAngle(box)) - 130.0) < 1e-9, "Dokunmayan çizgiler az dönmeli, 130 görünmeli: " + std::to_string(rel));
+    }
+}
+
+// Dokunmayan iki çizgide 40° → 50° yazınca bir çizgi 120'den 573 birime uzayıp dikiliyordu: açının ölçüldüğü "yakın uç" çizgi
+// dönerken çözüm içinde değişiyordu. Ölçülen uçlar kısıtta saklanır (GeometricConstraint::angleEnds).
+static void test_detached_lines_angle_keeps_measured_ends() {
+    printf("test_detached_lines_angle_keeps_measured_ends\n");
+    const double D2R = M_PI / 180.0;
+    for (int rev = 0; rev < 4; ++rev) for (int order = 0; order < 2; ++order) {
+        ShapeBox box; UiSession s(box);
+        const double bx = 50 * std::cos(40 * D2R), by = 20 + 50 * std::sin(40 * D2R);
+        Line* a = (rev & 1) ? box.create_line(60, 0, -60, 0, 2, 1, 1, 1) : box.create_line(-60, 0, 60, 0, 2, 1, 1, 1);
+        Line* b = (rev & 2) ? box.create_line(bx, by, 0, 20, 2, 1, 1, 1) : box.create_line(0, 20, bx, by, 2, 1, 1, 1);
+        check(box.addAngleFromUser(order ? b : a, order ? a : b, CMC_GRIP, 40.0), "40 verilmeli");
+        auto dirOf = [&](Line* l) { return std::atan2(l->y2 - l->y1, l->x2 - l->x1) / D2R; };
+        auto lenOf = [&](Line* l) { return std::hypot(l->x2 - l->x1, l->y2 - l->y1); };
+        double prev = 40.0;
+        for (double v : {50.0, 75.0, 100.0, 140.0, 100.0, 60.0, 20.0, 45.0}) {
+            const double da = dirOf(a), db = dirOf(b);
+            const std::string tag = "yön " + std::to_string(rev) + " sıra " + std::to_string(order) + " yazılan " + std::to_string(v);
+            check(editOnlyAngle(s, v, false), tag + ": düzenleme");
+            check(std::fabs(ConstraintHitTester::angleDisplayValueDeg(*onlyAngle(box)) - v) < 1e-9, tag + ": yazılan görünmeli");
+            const double turned = std::fabs(std::remainder(dirOf(a) - da, 360.0)) + std::fabs(std::remainder(dirOf(b) - db, 360.0));
+            check(std::fabs(turned - std::fabs(v - prev)) < 1e-3, tag + ": toplam dönüş yalnız fark kadar olmalı, " + std::to_string(turned));
+            check(std::fabs(lenOf(a) - 120.0) < 1.0 && std::fabs(lenOf(b) - 50.0) < 1.0, tag + ": boylar korunmalı " + std::to_string(lenOf(a)) + " / " + std::to_string(lenOf(b)));
+            prev = v;
+        }
+        check(s.sceneOk("dokunmayan çizgiler"), "Sahne tutarlı, kaydet/yükle ve geri al sağlam");
+    }
+}
+
+// KULLANICI 2026-12-20: iki çizgide tam 180 yazınca ölçü ekrandan kayboluyor, 185'te çizgi dönmeye devam etmeyip yay öbür yana
+// geçiyordu. İkinci çizgi 180'in üzerinden aynı yönde dönmeye devam eder; ilk seçilen yerinde durur.
+static void test_angle_continues_past_180() {
+    printf("test_angle_continues_past_180\n");
+    const double D2R = M_PI / 180.0;
+    for (int joined = 0; joined < 2; ++joined) for (int rev = 0; rev < 4; ++rev) for (int cw = 0; cw < 2; ++cw) {
+        ShapeBox box; UiSession s(box);
+        const double gap = joined ? 0.0 : 0.005, d0 = (cw ? -100.0 : 100.0) * D2R, ex = 50 * std::cos(d0), ey = gap + 50 * std::sin(d0);
+        Line* a = (rev & 1) ? box.create_line(70, 0, 0, 0, 2, 1, 1, 1) : box.create_line(0, 0, 70, 0, 2, 1, 1, 1);
+        Line* b = (rev & 2) ? box.create_line(ex, ey, 0, gap, 2, 1, 1, 1) : box.create_line(0, gap, ex, ey, 2, 1, 1, 1);
+        if (joined) check(box.linkCoincident(b, (rev & 2) ? END_POINT : START_POINT, a, (rev & 1) ? END_POINT : START_POINT), "Uçlar bağlanmalı");
+        s.setMode(ANGLE); s.tap(50, 0); s.tap(ex * 0.7, ey * 0.7);
+        check(s.answer(150.0), "Yeni açı 150");
+        for (double v : {170.0, 180.0, 185.0, 200.0, 270.0, 330.0, 190.0, 180.0, 175.0, 100.0}) {
+            const std::string tag = std::string(joined ? "bağlı" : "boşluklu") + " yön " + std::to_string(rev) + (cw ? " saat" : " ters") + " yazılan " + std::to_string(v);
+            const double ax = a->x1, ay = a->y1, ax2 = a->x2, ay2 = a->y2;
+            check(editOnlyAngle(s, v, false), tag + ": uygulanmalı");
+            const double dir = std::atan2(b->y2 - b->y1, b->x2 - b->x1) / D2R + ((rev & 2) ? 180.0 : 0.0);
+            check(std::fabs(std::remainder(dir - (cw ? -v : v), 360.0)) < 1e-4, tag + ": ikinci çizgi aynı yönde dönmeli, " + std::to_string(dir));
+            check(std::hypot(a->x1 - ax, a->y1 - ay) + std::hypot(a->x2 - ax2, a->y2 - ay2) < 1e-4, tag + ": ilk çizgi yerinde durmalı");
+            auto visible = [&](const std::string& when) {
+                const GeometricConstraint* g = onlyAngle(box); float vx, vy, from, sweep, lx, ly;
+                check(g && std::fabs(ConstraintHitTester::angleDisplayValueDeg(*g) - v) < 1e-9, tag + when + ": yazılan görünmeli");
+                check(g && ConstraintHitTester::constraintAngleWedge(*g, vx, vy, from, sweep) && std::hypot(vx, vy) < 0.1 &&
+                      std::fabs(sweep / D2R - (cw ? -v : v)) < 0.01 && std::fabs(std::remainder(from / D2R, 360.0)) < 0.1, tag + when + ": yay köşede, aynı yönde çizilmeli");
+                check(g && ConstraintHitTester::dimensionLabelAnchor(*g, 5.4f, lx, ly) && std::hypot(lx, ly) < 40, tag + when + ": etiket görünmeli");
+            };
+            visible("");
+            const std::string saved = box.save(); check(box.load(saved) && box.save() == saved, tag + ": kaydet/yükle"); s.frame();
+            a = dynamic_cast<Line*>(box.shapes[0]); b = dynamic_cast<Line*>(box.shapes[1]);
+            visible(" (yükleme)");
+        }
+    }
+}
+
+// KULLANICI 2026-12-20 (telefondaki çizim): yayın merkezi orijinde, uçları iki simetrik çizgiye bağlı; boy 118, açı 30, ağız 90.
+// Yarıçap ölçüsü yok → 1 serbestlik (çizgiler yukarı / aşağı kayar, yarıçap ve süpürme birlikte değişir). Çizim doğru olarak gri
+// ama HİÇBİR yerinden sürüklenemiyordu: sürükleme yay süpürmesini donuk tutuyordu (Shape::dragFreesArcSweeps).
+static void test_arc_sweep_is_the_only_freedom_drags() {
+    printf("test_arc_sweep_is_the_only_freedom_drags\n");
+    const std::string js = R"JS({"coincident":[{"members":[{"index":1,"type":"END_POINT"},{"index":2,"type":"END_POINT"}],"pin":"GRIP","rootSide":-1},{"members":[{"index":0,"type":"END_POINT"},{"index":2,"type":"START_POINT"}],"pin":"GRIP","rootSide":-1},{"members":[{"index":2,"type":"CENTER_POINT_ARC"}],"pin":"ORIGIN"}],"geometric":[{"axisRef":"AXIS_Y","gripA":"START_POINT","gripB":"START_POINT","index":0,"indexB":1,"type":"symmetric"},{"axisRef":"AXIS_Y","gripA":"END_POINT","gripB":"END_POINT","index":0,"indexB":1,"type":"symmetric"},{"axisRef":"GRIP","index":0,"indexB":1,"type":"angle","value":330.0},{"index":1,"type":"length","value":118.0},{"index":1,"indexB":0,"type":"equal_length"},{"axisRef":"GRIP","gripA":"START_POINT","gripB":"START_POINT","index":0,"indexB":1,"sideSign":-1.0,"type":"distance_h","value":90.0}],"intersections":[],"shapes":[{"b":0.699999988079071,"g":0.699999988079071,"isChamferEdge":false,"isConstruction":false,"r":0.699999988079071,"thickness":1.0,"type":"Line","x1":-45.0,"x2":-14.459352677902514,"y1":99.58396533489143,"y2":-14.395282167218618},{"b":0.699999988079071,"g":0.699999988079071,"isChamferEdge":false,"isConstruction":false,"r":0.699999988079071,"thickness":1.0,"type":"Line","x1":44.99999999999999,"x2":14.459352677902515,"y1":99.58396533489143,"y2":-14.395282167218614},{"b":0.699999988079071,"cx":-1.6008922703106276e-18,"cy":2.796419770054757e-23,"ex":14.459352677902517,"ey":-14.395282167218616,"g":0.699999988079071,"isConstruction":false,"r":0.699999988079071,"sx":-14.459352677902515,"sy":-14.395282167218618,"thickness":1.0,"type":"Arc"}]})JS";
+    // Tutulan yer (0 yay gövdesi, 1/2 çizgi gövdesi, 3/4 üst uç, 5/6 köşe) × yön.
+    for (int where = 0; where < 7; ++where) for (double dy : {12.0, -12.0}) {
+        ShapeBox box; check(box.load(js, true), "Sahne yüklenmeli"); UiSession s(box); s.frame();
+        auto* a = dynamic_cast<Line*>(box.shapes[0]); auto* b = dynamic_cast<Line*>(box.shapes[1]); auto* arc = dynamic_cast<Arc*>(box.shapes[2]);
+        check(!a->isFullyConstrained && !b->isFullyConstrained && !arc->isFullyConstrained, "1 serbestlik: yeşil olmamalı");
+        Line* l = (where % 2) ? a : b;
+        const double y0 = b->y2, r0 = arc->getRadius();
+        double gx = 0, gy = -r0;
+        if (where == 1 || where == 2) { gx = (l->x1 + l->x2) / 2; gy = (l->y1 + l->y2) / 2; }
+        if (where == 3 || where == 4) { gx = l->x1; gy = l->y1; }
+        if (where == 5 || where == 6) { gx = l->x2; gy = l->y2; }
+        const std::string tag = "yer " + std::to_string(where) + " dy " + std::to_string(dy);
+        s.setMode(SELECT); s.drag(gx, gy, gx, gy + dy, 12);
+        if (where == 0) check(std::fabs(arc->getRadius() - (r0 - dy)) < 1e-2 || r0 - dy < 14.46, tag + ": yarıçap parmağı izlemeli, " + std::to_string(arc->getRadius()));
+        else check(std::fabs(b->y2 - y0 - dy) < 1e-2, tag + ": şekil parmakla kaymalı, " + std::to_string(b->y2 - y0));
+        check(std::fabs(b->y2 - y0) > 1.0, tag + ": kıpırdamalı");
+        check(std::fabs(std::hypot(b->x2 - b->x1, b->y2 - b->y1) - 118) < 1e-6 && std::fabs(b->x1 - a->x1 - 90) < 1e-6 && std::hypot(arc->getCenterX(), arc->getCenterY()) < 1e-6 &&
+              std::fabs(std::hypot(b->x2, b->y2) - arc->getRadius()) < 1e-6, tag + ": ölçüler ve bağlar korunmalı");
+        check(box.consumeConstraintWarning().empty() && s.sceneOk(tag), tag + ": uyarı yok, sahne tutarlı");
+    }
+    // Yarıçap ölçüsü verilince çizim tamamen yeşil olur ve sürüklenemez.
+    ShapeBox box; check(box.load(js, true), "Sahne yüklenmeli"); UiSession s(box); s.frame();
+    s.setMode(RADIUS); s.tap(0, -dynamic_cast<Arc*>(box.shapes[2])->getRadius());
+    check(s.answer(20.0), "Yarıçap 20 uygulanmalı");
+    auto* b = dynamic_cast<Line*>(box.shapes[1]);
+    for (Shape* sh : box.shapes) check(sh->isFullyConstrained, "Yarıçapla birlikte hepsi yeşil olmalı");
+    check(std::fabs(std::hypot(b->x2, b->y2) - 20.0) < 1e-6, "Köşe R20 üzerinde");
+    const double y0 = b->y2; s.setMode(SELECT); s.drag(b->x1, b->y1, b->x1, b->y1 + 15, 8);
+    check(b->y2 == y0, "Yeşil çizim kıpırdamamalı");
+}
+
 void register_ui_modes() {
     RUN(test_fuzz_found_point_on_shape_group_premove_plateau);
     RUN(test_delete_edge_keeps_corner_distance);
@@ -1422,4 +1783,13 @@ void register_ui_modes() {
     RUN(test_meta_found_seed12_horizontal_nearest_branch);
     RUN(test_ui_arc_self_angle_keeps_bound_end);
     RUN(test_ruler_view_matches_touch_mapping);
+    RUN(test_bottom_inset_shifts_view_and_restores);
+    RUN(test_shared_shape_icons_do_not_overlap);
+    RUN(test_angle_shown_same_everywhere_line_line);
+    RUN(test_axis_angle_edit_keeps_line_side);
+    RUN(test_angle_typed_value_is_the_shown_value);
+    RUN(test_new_angle_turns_line_the_least);
+    RUN(test_detached_lines_angle_keeps_measured_ends);
+    RUN(test_angle_continues_past_180);
+    RUN(test_arc_sweep_is_the_only_freedom_drags);
 }

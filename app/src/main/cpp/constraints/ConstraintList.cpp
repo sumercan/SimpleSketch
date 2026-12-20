@@ -1,4 +1,5 @@
 #include "ConstraintList.h"
+#include "../rendering/ConstraintHitTester.h"
 #include "../ShapeBox.h"
 #include "../storage/ShapeRepository.h"
 #include "../utils/DisplayFormat.h"
@@ -102,7 +103,7 @@ static std::string labelFor(const ShapeBox* box, const GeometricConstraint& gc) 
         gc.type == GC_DISTANCE_H || gc.type == GC_DISTANCE_V || gc.type == GC_DISTANCE_DIRECT)
         os << " " << num(gc.value);
     else if (gc.type == GC_ANGLE)
-        os << " " << num(gc.value) << "°";
+        os << " " << num(ConstraintHitTester::angleDisplayValueDeg(gc)) << "°";   // tuvaldeki etiketle aynı sayı
 
     os << " · ";
     // Grip'e bağlı tipler ucu da yazar; şekle bağlı olanlar yalnızca şekli.

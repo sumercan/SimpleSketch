@@ -1,5 +1,7 @@
 #version 300 es
-precision mediump float;
+// highp ŞART: konumlar mm cinsinden dünya koordinatı. mediump'ı 16 bit işleyen GPU'da 512 mm civarında adım 0,5 mm,
+// 65504 üstü (eksen çizgilerinin 1e5'lik uçları) sonsuz olurdu.
+precision highp float;
 precision lowp int;
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aColor;

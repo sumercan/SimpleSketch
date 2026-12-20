@@ -184,7 +184,8 @@ void GLESRenderer::zoomToFit() {
     const float kPadY = 200.0f;
     // Çok küçük ekranda pay her şeyi yiyip zoom'u sıfıra indirmesin.
     float usableW = std::max(screenWidth  - 2.f * kPadX, screenWidth  * 0.5f);
-    float usableH = std::max(screenHeight - 2.f * kPadY, screenHeight * 0.5f);
+    const float freeH = screenHeight - bottomInset;   // alttaki panelin üstünde kalan
+    float usableH = std::max(freeH - 2.f * kPadY, freeH * 0.5f);
 
     // Tek nokta ya da tek bir yatay/dikey çizgi: o eksende sığdıracak bir ölçü yok.
     // Sadece diğer eksene bak; ikisi de sıfırsa (tek nokta) zoom'a hiç dokunma,
@@ -198,7 +199,16 @@ void GLESRenderer::zoomToFit() {
         if (hasH) zoom = std::min(zoom, usableH / (h * unitsToPixels));
         zoomLevel = std::max(inputHandler->MIN_ZOOM, std::min(zoom, inputHandler->MAX_ZOOM));
     }
+    if (unitsToPixels > 0.f) cameraPos.y -= bottomInset * 0.5f / (unitsToPixels * zoomLevel);
 
+    updateViewMatrix();
+}
+
+void GLESRenderer::setBottomInset(float px) {
+    SceneLock lock(sceneMutex());
+    if (!std::isfinite(px) || px < 0.f || px >= screenHeight || unitsToPixels <= 0.f || px == bottomInset) return;
+    cameraPos.y -= (px - bottomInset) * 0.5f / (unitsToPixels * zoomLevel);
+    bottomInset = px;
     updateViewMatrix();
 }
 
@@ -206,6 +216,7 @@ void GLESRenderer::resetView() {
     SceneLock lock(sceneMutex());
     cameraPos = glm::vec2(0.0f, 0.0f);
     zoomLevel = 1.f;
+    if (unitsToPixels > 0.f) cameraPos.y -= bottomInset * 0.5f / unitsToPixels;
     updateViewMatrix();
 }
 
@@ -1385,13 +1396,9 @@ void GLESRenderer::render() {
         auto* lineA = dynamic_cast<Line*>(pendingAngleA);
         auto* lineB = dynamic_cast<Line*>(pendingAngleB);
         double defaultValue = 0.0;
-        if (lineA && lineB) {
-            // Çizgi-çizgi: ÇÖZÜCÜNÜN ışın tanımı (bkz. AngleConstraint::currentLineLineAngleDeg).
-            // Ham doğrultularla hesaplamak tümler açıyı gösterebiliyordu (V-blok, 2026-11-06).
-            defaultValue = AngleConstraint::displayLineLineAngleDeg(lineA, lineB);
-        } else if (lineA && !pendingAngleB && (pendingAngleAxisRef == CMC_AXIS_X || pendingAngleAxisRef == CMC_AXIS_Y)) {
-            // Çizgi–eksen: çözücünün menteşe kuralıyla AYNI (pin, yoksa eksene yakın uç) — ham x1→x2 çözücüden 180° farklı olabiliyordu.
-            defaultValue = AngleConstraint::currentLineAxisAngleDeg(box, lineA, pendingAngleAxisRef);
+        if (lineA && (lineB || (!pendingAngleB && (pendingAngleAxisRef == CMC_AXIS_X || pendingAngleAxisRef == CMC_AXIS_Y)))) {
+            // Uygulamayla aynı yan kuralı (V-blok 2026-11-06, eksen 2026-12-20) — bkz. AngleConstraint::proposedAngleDeg.
+            defaultValue = AngleConstraint::proposedAngleDeg(box, lineA, lineB, pendingAngleAxisRef);
         } else if (lineA) {
             double ldx = lineA->x2 - lineA->x1, ldy = lineA->y2 - lineA->y1;
             double refX, refY, rotX, rotY;
@@ -1519,8 +1526,13 @@ void GLESRenderer::render() {
                 ? box->addEllipseAxis(dimensionApplyShapeA, dimensionApplyGripA, dimensionValueToApply)
                 : box->addRadius(dimensionApplyShapeA, dimensionValueToApply);
         } else if (dimensionApplyType == GC_ANGLE) {
-            added = box->addAngleFromUser(dimensionApplyShapeA, dimensionApplyShapeB,
-                                          dimensionApplyAxisRef, dimensionValueToApply);
+            auto* axisLine = dynamic_cast<Line*>(dimensionApplyShapeA);
+            if (axisLine && !dimensionApplyShapeB &&
+                (dimensionApplyAxisRef == CMC_AXIS_X || dimensionApplyAxisRef == CMC_AXIS_Y))
+                added = AngleConstraint::addAxisAngleFromUser(box, axisLine, dimensionApplyAxisRef, dimensionValueToApply);
+            else
+                added = box->addAngleFromUser(dimensionApplyShapeA, dimensionApplyShapeB,
+                                              dimensionApplyAxisRef, dimensionValueToApply);
         } else {
             added = box->addDistance(dimensionApplyShapeA, dimensionApplyGripA,
                                       dimensionApplyShapeB, dimensionApplyGripB,
@@ -1569,6 +1581,7 @@ void GLESRenderer::render() {
     }
 
     glUseProgram(this->shaderProgram);
+    BasicShape::pixelsPerUnit() = unitsToPixels * zoomLevel;   // eğrilerin parça sayısı (bkz. curveSegments)
 
     glUniform1f(glGetUniformLocation(shaderProgram, "uZoomLevel"), zoomLevel);
     glUniform1f(glGetUniformLocation(shaderProgram, "uThickness"), globalThickness);

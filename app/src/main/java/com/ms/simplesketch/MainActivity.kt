@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
         private const val PREFS = "SimpleSketchPrefs"          // ProjectStore ile aynı dosya
         private const val KEY_RULER = "ruler_enabled"
+        private const val LIST_REFRESH_MS = 300L
         private const val KEY_HINTS = "tool_hints_enabled"
         const val STATE_PROJECT_URI = "current_project_uri"
         const val STATE_DRAFT_WRITABLE = "draft_writable"
@@ -95,7 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var snapRow: View
     private lateinit var orthoRow: View
     private lateinit var rulerView: RulerView
-    // Kısıtlama Listesi paneli (sağdan açılan çekmece) — bkz. setupConstraintListPanel
+    // Kısıtlama Listesi paneli (alttan açılan liste) — bkz. setupConstraintListPanel
     private lateinit var constraintListPanel: LinearLayout
     private lateinit var constraintListRows: LinearLayout
     private lateinit var constraintListEmpty: TextView
@@ -390,6 +391,7 @@ class MainActivity : AppCompatActivity() {
         IconHelp.dismiss()
         tutorial?.pause()
         autoSaveHandler.removeCallbacks(periodicAutoSave)
+        watchConstraintList(false)
         pm.autoSave()
         glSurfaceView.onPause()
         // Ekrandan çıkılınca bekleyen toast/iptal geride kalmasın
@@ -401,6 +403,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         glSurfaceView.onResume()
         tutorial?.resume()
+        if (constraintListPanel.visibility == View.VISIBLE) watchConstraintList(true)
         autoSaveHandler.removeCallbacks(periodicAutoSave)
         autoSaveHandler.postDelayed(periodicAutoSave, AUTOSAVE_INTERVAL_MS)
         BugReport.maybePromptAfterCrash(this, nativeLib::saveProject, nativeLib::markRecording)
@@ -499,13 +502,11 @@ class MainActivity : AppCompatActivity() {
                 it.bottomMargin = barHeight + viewButton.height + it.rightMargin * 5 / 3   // düğmenin 8dp üstü
                 viewCard.layoutParams = it
             }
-            // Liste paneli TAM YÜKSEKLİKTE ama alt çubuğun üstünde bitmeli; genişliği
-            // ekrana göre veriliyor (dar bir sabit dp, geniş tabletlerde komik dururdu).
             (constraintListPanel.layoutParams as CoordinatorLayout.LayoutParams).also {
                 it.bottomMargin = barHeight
-                it.width = (resources.displayMetrics.widthPixels * 0.62f).toInt()
                 constraintListPanel.layoutParams = it
             }
+            if (constraintListPanel.visibility == View.VISIBLE) setConstraintListHeight(constraintListPanel.height)
         }
     }
 
@@ -790,7 +791,9 @@ class MainActivity : AppCompatActivity() {
         viewButton.setOnClickListener { showViewCard(viewCard.visibility != View.VISIBLE) }
         // Araç şeritleri pek çok yerden açılıp kapanıyor; düğme ve kart hepsini tek yerden izler.
         viewButton.viewTreeObserver.addOnGlobalLayoutListener {
-            val lift = -(toolPanels.firstOrNull { it.visibility == View.VISIBLE }?.height ?: 0).toFloat()
+            val list = if (constraintListPanel.visibility == View.VISIBLE) constraintListPanel.height else 0
+            toolPanels.forEach { it.translationY = -list.toFloat() }     // şerit listenin üstünde durur
+            val lift = -(list + (toolPanels.firstOrNull { it.visibility == View.VISIBLE }?.height ?: 0)).toFloat()
             viewButton.translationY = lift
             viewCard.translationY = lift
         }
@@ -839,6 +842,8 @@ class MainActivity : AppCompatActivity() {
         if (show == (viewCard.visibility == View.VISIBLE)) return
         viewButton.setColorFilter(getColor(if (show) R.color.sketch_accent else R.color.sketch_text))
         if (!show) { viewCard.animate().cancel(); viewCard.visibility = View.GONE; return }
+        // Kart listenin üstüne sığsın: liste en küçük boyuna iner.
+        if (constraintListPanel.visibility == View.VISIBLE) setConstraintListHeight(0)
         viewCard.visibility = View.VISIBLE
         viewCard.alpha = 0f; viewCard.scaleX = 0.9f; viewCard.scaleY = 0.9f
         viewCard.post {     // düğmeden doğru büyür; boyut ilk yerleşimden sonra belli
@@ -1665,21 +1670,18 @@ class MainActivity : AppCompatActivity() {
 
     // ── Kısıtlama Listesi paneli ────────────────────────────────────────────
     // FreeCAD'teki kısıtlama listesinin karşılığı (kullanıcı isteği, 2026-09-01).
-    // Sağdan açılan bir ÇEKMECE; diğer araç panelleri 56dp yatay şeritler ama bu bir
-    // LİSTE ve dikey alana ihtiyacı var. Alt bardaki 6. buton açıp kapatıyor.
+    // Alt çubuğun ÜSTÜNDE tam genişlikte açılır (2026-12-19, kullanıcı kararı; eskiden sağdan
+    // çekmeceydi): çizim üstte tam genişlikte görünür kalır. Alt bardaki 6. buton açıp kapatır,
+    // başlığından tutup çekince boyu değişir (en az 2 satır).
     //
     // İNDEKS KIRILGANLIĞI: satır indeksleri native vektörlerdeki SIRAYA ait. Silme ve
     // gizleme sonrası liste HER ZAMAN baştan çekiliyor (rebuildConstraintList) — aksi
     // halde silinen satırdan sonraki indeksler kayar ve yanlış kısıtlama hedeflenir.
     private fun setupConstraintListPanel() {
         findViewById<ImageButton>(R.id.btnConstraintList).setOnClickListener {
-            if (constraintListPanel.visibility == View.VISIBLE) {
-                constraintListPanel.visibility = View.GONE
-            } else {
-                rebuildConstraintList()
-                constraintListPanel.visibility = View.VISIBLE
-            }
+            showConstraintList(constraintListPanel.visibility != View.VISIBLE)
         }
+        setupConstraintListDrag()
         // Başlıktaki ayrı "Kapat" düğmesi 2026-11-12'de kaldırıldı (kullanıcı isteği):
         // panel zaten alt bardaki liste düğmesi ve geri tuşuyla kapanıyor.
         // Başlıktaki "Tümü": her satırın KENDİ gizli bayrağını topluca kurar, yani
@@ -1693,6 +1695,62 @@ class MainActivity : AppCompatActivity() {
                 glSurfaceView.requestRender()
                 runOnUiThread { rebuildConstraintList() }
             }
+        }
+    }
+
+    private fun showConstraintList(show: Boolean) {
+        if (show) {
+            showViewCard(false)
+            rebuildConstraintList()
+            constraintListPanel.visibility = View.VISIBLE
+            setConstraintListHeight(constraintListHeight.takeIf { it > 0 } ?: (canvasHeightAboveBar() * 2 / 5))
+            watchConstraintList(true)
+        } else {
+            constraintListPanel.visibility = View.GONE
+            watchConstraintList(false)
+            nativeLib.setBottomInset(0f)
+        }
+    }
+
+    // Liste açıkken kısıtlar başka yoldan da değişir (araçla ekleme, Geri Al, silme, dosya açma; çoğu GL thread'inde
+    // sonraki karede). Tek tek izlemek yerine düzenli karşılaştırılır; yalnız DEĞİŞİNCE yeniden kurulur.
+    private var constraintListRaw = ""
+    private val constraintListRefresh = object : Runnable {
+        override fun run() {
+            if (constraintListPanel.visibility != View.VISIBLE) return
+            if (nativeLib.getConstraintList() != constraintListRaw) rebuildConstraintList()
+            constraintListPanel.postDelayed(this, LIST_REFRESH_MS)
+        }
+    }
+
+    private fun watchConstraintList(on: Boolean) {
+        constraintListPanel.removeCallbacks(constraintListRefresh)
+        if (on) constraintListPanel.postDelayed(constraintListRefresh, LIST_REFRESH_MS)
+    }
+
+    private var constraintListHeight = 0     // son seçilen boy (px); ekran açık kaldıkça hatırlanır
+
+    private fun canvasHeightAboveBar() = glSurfaceView.height - findViewById<View>(R.id.bottomAppBar).height
+
+    /** Boyu sınırlar (2 satır … tuvalin %70'i) ve çizimi üstte kalan alana kaydırır. */
+    private fun setConstraintListHeight(px: Int) {
+        val min = dp(56 + 2 * 48)
+        val h = px.coerceIn(min, (canvasHeightAboveBar() * 7 / 10).coerceAtLeast(min))
+        constraintListHeight = h
+        constraintListPanel.layoutParams = constraintListPanel.layoutParams.also { it.height = h }
+        nativeLib.setBottomInset(h.toFloat())
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")   // sürükleme ek kolaylık; liste onsuz da kullanılır
+    private fun setupConstraintListDrag() {
+        var downY = 0f
+        var downHeight = 0
+        findViewById<View>(R.id.constraintListHeader).setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downY = e.rawY; downHeight = constraintListPanel.height }
+                MotionEvent.ACTION_MOVE -> setConstraintListHeight(downHeight + (downY - e.rawY).toInt())
+            }
+            true
         }
     }
 
@@ -1741,7 +1799,8 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun rebuildConstraintList() {
-        constraintRows = parseConstraintRows(nativeLib.getConstraintList())
+        constraintListRaw = nativeLib.getConstraintList()
+        constraintRows = parseConstraintRows(constraintListRaw)
         constraintListRows.removeAllViews()
         constraintListEmpty.visibility = if (constraintRows.isEmpty()) View.VISIBLE else View.GONE
 
@@ -1775,7 +1834,7 @@ class MainActivity : AppCompatActivity() {
                 text = row.label
                 setTextColor(if (row.hidden) dim else white)
                 textSize = 12.5f
-                maxLines = 2
+                // Satır sınırı YOK: 360dp ekranda "Çakışık" satırları 3 satıra da sığmıyor, kesildiği belli olmuyordu.
                 layoutParams = LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { marginEnd = dp(4) }
@@ -1833,8 +1892,7 @@ class MainActivity : AppCompatActivity() {
                 when {
                     tutorial != null -> leaveTutorial()
                     viewCard.visibility == View.VISIBLE -> showViewCard(false)
-                    constraintListPanel.visibility == View.VISIBLE ->
-                        constraintListPanel.visibility = View.GONE
+                    constraintListPanel.visibility == View.VISIBLE -> showConstraintList(false)
                     toolPanels.any { it.visibility == View.VISIBLE } -> hidePanels()
                     else -> {
                         isEnabled = false

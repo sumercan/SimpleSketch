@@ -27,8 +27,8 @@ android {
         targetSdk = 36
         // Play'e her yüklemede versionCode BİR artırılır (Play aynı ya da küçük kodu reddeder);
         // versionName kullanıcıya görünen sürüm (ana.ara.yama).
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Hata raporunda (BugReport.kt) hangi koddan derlendiği: kısa git hash'i; git yoksa / depo değilse "bilinmiyor".

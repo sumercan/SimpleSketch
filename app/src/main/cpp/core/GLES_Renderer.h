@@ -99,6 +99,11 @@ public:
     // kullanıcı isteği 2026-09-03: *"ilk açılışta ekrana sığacak kadar zoom in
     // yapılsa çok hoş olurdu"*). Görünür şekil yoksa HİÇBİR ŞEY yapmaz.
     void zoomToFit();
+    // Tuvalin altını örten panelin (kısıt listesi) yüksekliği, piksel. Değişince görünüm yarısı kadar kayar: çizim panelin
+    // üstündeki boş alanın ortasında kalır, panel kapanınca eski yerine döner. zoomToFit de bu alana sığdırır.
+    void setBottomInset(float px);
+    float getBottomInset() const { return bottomInset; }
+    void assumeBottomInset(float px) { bottomInset = px; }   // yalnız kayıt oynatıcı: kaydırmadan başlangıç değeri
     // Açılıştaki görünüm (orijin ortada, zoom 1). Temizle'den sonra çağrılır: yoksa
     // önceki çizimin "Ekrana Sığdır" zoom'u (ör. 0.05) yeni çizimde kalıyor, ilk çizgi
     // binlerce birim çıkıyordu (emülatörde görüldü).
@@ -200,6 +205,7 @@ private:
     enum DrawMode currentMode;
 
     glm::vec2 cameraPos;
+    float bottomInset = 0.0f;   // bkz. setBottomInset
     glm::mat4 viewMatrix;
     glm::mat4 modelMatrix;
     glm::mat4 projectionMatrix;

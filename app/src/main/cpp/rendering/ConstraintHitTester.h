@@ -8,6 +8,7 @@ class ConstraintHitTester {
 public:
     static constexpr float kMinLinePx       = 12.0f;
     static constexpr float kHVIconOffPx     =  5.0f;
+    static constexpr float kIconStepPx      =  7.0f;   // aynı yerdeki simgelerin aralığı (en genişi 6; bkz. iconSlot)
     static constexpr float kLengthDimOffPx  =  8.0f;
     static constexpr float kAngleWedgeRadPx = 10.0f;
 
@@ -60,7 +61,9 @@ public:
     // kullanıcı "60 yazdım ama 300 görünüyor" bildirdi — gc.value çözücü için doğruydu
     // ama ekranda kafa karıştırıyordu). Tek-şekil (Arc kendi açısı) dalında böyle bir
     // CCW belirsizliği YOK, gc.value doğrudan döner.
-    static float angleDisplayValueDeg(const GeometricConstraint& gc);
+    // TEK KAYNAK (2026-12-20): tuval etiketi, düzenleme penceresi VE kısıt listesi bunu kullanır. Sonuç saklanan
+    // değerden türetilir (float geometriden değil): pencere değiştirilmeden onaylanınca ölçü kaymaz.
+    static double angleDisplayValueDeg(const GeometricConstraint& gc);
     static bool constraintIconAnchor(const GeometricConstraint& gc, int side, float zoomLevel,
                                      float& outX, float& outY);
 

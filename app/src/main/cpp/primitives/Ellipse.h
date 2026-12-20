@@ -1,6 +1,7 @@
 #ifndef SIMPLE_SKETCH_ELLIPSE_H
 #define SIMPLE_SKETCH_ELLIPSE_H
 
+#include <vector>
 #include "Shape.h"
 #include "Point.h"
 
@@ -16,6 +17,8 @@ private:
     double cx, cy, rx, ry; float thickness;
     int segments;
     float r, g, b;
+    int gpuSegments = 1;   // ekrandaki parça sayısı (dosyaya yazılmaz; bkz. BasicShape::curveSegments)
+    std::vector<float> buildVertices() const;
     void initGPU();
 public:
     Basic_Ellipse(double cx, double cy, double rx, double ry, float thickness, int segments,
@@ -24,6 +27,7 @@ public:
     void clearGPU() override;
     void draw(GLuint shaderID) override;
     SelectionResult hitTest(float worldX, float worldY, float tolerance) override;
+    [[nodiscard]] int getGpuSegments() const { return gpuSegments; }
     void updateGeometry(double newCx, double newCy, double newRx, double newRy);
 };
 

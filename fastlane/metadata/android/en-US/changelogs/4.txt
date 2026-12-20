@@ -1,0 +1,5 @@
+• Angle dimension: the number you type is shown everywhere, a new angle turns the line the shorter way, and 180° and above work properly.
+• Shapes whose arc radius is still free now move when you drag them.
+• Circles and arcs stay smooth when you zoom in.
+• The constraint list now opens at the bottom; drag its header to resize it and keep drawing while it is open.
+• Constraint icons at the same spot no longer overlap; they line up side by side.

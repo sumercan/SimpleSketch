@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Çizim OpenGL ES 3.0 ile yapılıyor; desteklemeyen cihaza Play uygulamayı sunmasın. -->
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+
     <application
         android:name=".SimpleSketchApp"
         android:allowBackup="true"

@@ -5,6 +5,7 @@
 #ifndef SIMPLE_SKETCH_RING_H
 #define SIMPLE_SKETCH_RING_H
 
+#include <vector>
 #include "Shape.h"
 #include "Point.h"
 
@@ -13,6 +14,8 @@ private:
     double x,y,radius; float thickness;
     int segments;
     float r,g,b;
+    int gpuSegments = 1;   // ekrandaki parça sayısı (dosyaya yazılmaz; bkz. BasicShape::curveSegments)
+    std::vector<float> buildVertices() const;
     void initGPU();
 public:
     Basic_Ring(double x, double y, double radius, float thickness, int segments, float r, float g, float b);
@@ -20,6 +23,7 @@ public:
     void clearGPU() override;
     void draw(GLuint shaderID) override;
     SelectionResult hitTest(float worldX, float worldY, float tolerance) override;
+    [[nodiscard]] int getGpuSegments() const { return gpuSegments; }
     void updateGeometry(double cx, double cy, double newRadius);
 };
 

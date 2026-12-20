@@ -134,6 +134,26 @@ struct GeometricConstraint {
     // YALNIZCA ÇALIŞMA ZAMANI: kaydedilmez, çözücüyü etkilemez.
     int   labelAutoSlot = -1;
     float labelAutoOffset = 0.0f;
+
+    // Simgesi AYNI yere düşen kısıtlar yan yana dizilir (2026-12-19, kullanıcı: 1↔2 eş yarıçapı gizlenince ekranda bir şey
+    // değişmiyordu, altından 1↔3 ve 2↔4'ün aynı simgesi çıkıyordu). Taraf başına sıra; DimensionLabelLayout::layout yazar,
+    // ConstraintHitTester::constraintIconAnchor okur. Kaydedilmez. GİZLİ kısıt da sırasını korur: öbürleri kaymaz.
+    int iconSlot[2] = {0, 0};
+
+    // SADECE GC_ANGLE (çizgi-çizgi, çizgi-eksen): kullanıcının gördüğü açı HANGİ yan? (2026-12-20; FreeCAD'in ölçülen uçları
+    // kısıtta saklamasının karşılığı.) Eskiden yan her karede geometriden tahmin ediliyordu; uçları tam birleşmeyen iki
+    // çizgide 175 yazınca 5, sonra 85 yazınca 95 görünüyordu. Kural: KULLANICI NE YAZDIYSA O GÖRÜNÜR.
+    // Gösterilen yay = işaretli bir süpürme: shape'in ışınından (eksende artı uçtan) başlar, `yön × yazılan sayı` kadar döner.
+    // -1 = bilinmiyor (eski kayıt / araçların eklediği açı → geometriden tahmin); yoksa bit 0: ölçü karşı ışından (eksenin eksi
+    // ucundan) başlar, bit 1: saat yönünde ölçülür. Görünen sayı = yön × (value − 180·bit0), 0…360. Yön saklandığı için
+    // 170 → 180 → 185 aynı yönde dönmeye devam eder, yay taraf değiştirmez. Yalnız GÖSTERİM: çözücü bakmaz.
+    int angleView = -1;
+
+    // Çizgi-çizgi ve çizgi-eksen GC_ANGLE (eksende yalnız bit 0): açı çizgilerin HANGİ UÇLARINDAN ölçülüyor (FreeCAD'in FirstPos/SecondPos'u). bit 0 = shape'in,
+    // bit 1 = shapeB'nin menteşe ucu END_POINT; -1 = bilinmiyor (eski kayıt) → çözüm anındaki en yakın uç. Yalnız BİRLEŞİK
+    // OLMAYAN çizgilerde kullanılır (çakışıklık / Nokta Şekil Üzerinde bağı önce gelir). Eskiden en yakın uç her çözümde yeniden
+    // seçiliyordu: dokunmayan iki çizgide 40 → 50 yazınca seçim çözüm sırasında değişip çizgiyi 120'den 573 birime uzatıyordu.
+    int angleEnds = -1;
 };
 
 // Çakışık kısıtlama grubu: yönsüz, simetrik. Tüm üyeler aynı konumu paylaşır.

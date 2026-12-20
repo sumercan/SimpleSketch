@@ -1249,12 +1249,16 @@ static int lineArcJointsOffSide(ShapeBox* box, const std::vector<LineArcJointCan
 // Kökler açıkça ayrıysa (teğete yakın değil) eklemin tarafı kaydedilir. Kaydedilenin TERSİNDE kalan
 // eklemin kaydına dokunulmaz (geri döndürülemediyse hafıza korunur).
 static constexpr double kJointSideRecordRatio = 1e-3;   // h / r
-static void recordLineArcJointSides(const std::vector<LineArcJointCandidate>& cands, double span) {
+static void recordLineArcJointSides(const std::vector<LineArcJointCandidate>& cands, double span, bool overwrite = false) {
     const double tol = 1e-6 * std::max(1.0, span);
     for (const auto& c : cands) {
         CoincidentGroup& g = *c.g;
         LineArcJointSide j;
         if (!measureLineArcJointSide(c, tol, j) || j.side == 0) continue;
+        if (overwrite) {   // teğete çok yakınsa taraf belirsiz: eski kayıt da geçersiz
+            if (j.side != g.rootSide) g.rootSide = j.h < kJointSideRecordRatio * j.r ? 0 : j.side;
+            continue;
+        }
         if (j.h < kJointSideRecordRatio * j.r) continue;
         if (g.rootSide == 0 || g.rootSide == j.side) g.rootSide = j.side;
     }
@@ -1278,6 +1282,17 @@ void ConstraintSolver::recordJointSides(ShapeBox* box) {
     }
     const double span = maxX >= minX ? std::hypot(maxX - minX, maxY - minY) : 1.0;
     recordLineArcJointSides(lineArcJointCandidates(box, box->shapes, groups), span);
+}
+
+static double shapesSpan(const std::vector<Shape*>& shapes);
+void ConstraintSolver::recordJointSidesAfterDrag(ShapeBox* box, Shape* dragged) {
+    if (!box || !dragged || box->coincidentGroups.empty()) return;
+    std::vector<Shape*> comp;
+    collectSubgraph(box, dragged, comp);
+    if (std::none_of(comp.begin(), comp.end(), [](Shape* s) { return dynamic_cast<Arc*>(s) != nullptr; })) return;
+    std::vector<int> groups(box->coincidentGroups.size());
+    for (size_t i = 0; i < groups.size(); ++i) groups[i] = (int)i;
+    recordLineArcJointSides(lineArcJointCandidates(box, comp, groups), shapesSpan(comp), /*overwrite=*/true);
 }
 
 static void settleLineArcJointSides(ShapeBox* box, const std::vector<Shape*>& comp,
@@ -2932,10 +2947,27 @@ void ConstraintSolver::updateFullyConstrainedFlags(ShapeBox* box) {
                     }
                     sys.x = xc;
                 }
-                for (Shape* s : subgraph) s->isFullyConstrained = perShape[s];
+                for (Shape* s : subgraph) { s->isFullyConstrained = perShape[s]; s->dragFreesArcSweeps = false; }
+                // Süpürmeler donukken de oynayabiliyor mu? (bkz. Shape::dragFreesArcSweeps)
+                bool hasSweep = false;
+                for (const auto& kv : sys.indexOf) hasSweep = hasSweep || (kv.first.second == 4 && dynamic_cast<Arc*>(kv.first.first));
+                if (hasSweep) {
+                    std::vector<size_t> keep;
+                    for (size_t j = 0; j < n; ++j) keep.push_back(j);
+                    for (const auto& kv : sys.indexOf)
+                        if (kv.first.second == 4 && dynamic_cast<Arc*>(kv.first.first)) keep[kv.second] = n;
+                    keep.erase(std::remove(keep.begin(), keep.end(), n), keep.end());
+                    const auto Jf = jacobianAt();
+                    std::vector<std::vector<double>> Jk(Jf.size(), std::vector<double>(keep.size()));
+                    for (size_t r = 0; r < Jf.size(); ++r) for (size_t k = 0; k < keep.size(); ++k) Jk[r][k] = Jf[r][keep[k]];
+                    const std::vector<char> frozen = movableUnknowns(std::move(Jk), keep.size());
+                    std::set<Shape*> movesFrozen;
+                    for (size_t k = 0; k < keep.size(); ++k) if (frozen[k] && ownerOf[keep[k]]) movesFrozen.insert(ownerOf[keep[k]]);
+                    for (Shape* s : subgraph) s->dragFreesArcSweeps = !s->isFullyConstrained && !movesFrozen.count(s);
+                }
                 continue;
             }
         }
-        for (Shape* s : subgraph) s->isFullyConstrained = fully;
+        for (Shape* s : subgraph) { s->isFullyConstrained = fully; s->dragFreesArcSweeps = false; }
     }
 }
