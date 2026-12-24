@@ -489,6 +489,7 @@ bool AngleConstraint::arcEndIsBound(const ShapeBox* box, const Shape* arc, Shape
     return false;
 }
 
+static constexpr double kArcSweepStepDeg = 10.0;
 bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMasterCategory axisRef, double valueDeg, int ends) {
     if (!box || a == nullptr) return false;
     box->pendingConstraintWarning.clear();
@@ -497,26 +498,36 @@ bool AngleConstraint::addAngle(ShapeBox* box, Shape* a, Shape* b, CoincidentMast
         Arc* arc = dynamic_cast<Arc*>(a);
         if (!arc || arc->body->is_fullCircle()) return false;
         if (valueDeg <= 0.0 || valueDeg >= 360.0) return false;
-        box->geometricConstraints.erase(
-            std::remove_if(box->geometricConstraints.begin(), box->geometricConstraints.end(),
-                [a](const GeometricConstraint& gc) {
-                    return gc.type == GC_ANGLE && gc.shape == a && gc.shapeB == nullptr && gc.axisRef == CMC_GRIP;
-                }),
-            box->geometricConstraints.end()
-        );
-        box->geometricConstraints.push_back({GC_ANGLE, a, nullptr, NONE, NONE, valueDeg, CMC_GRIP});
-        // Ön konumlama: bitiş ucu bağlı, başlangıç serbestse BİTİŞ yerinde kalır, başlangıç
-        // yeni açıya gider (kullanıcı kararı 2026-12-07: eskiden hep başlangıç korunuyordu,
-        // bitişe bağlı mekanizma ölçüyü karşılamak için dönüyordu — petrol pompasında krank
-        // 58.2° → 69.5°). Diğer üç durumda (ikisi bağlı / ikisi serbest / yalnız başlangıç
-        // bağlı) eski davranış: başlangıç korunur.
-        if (!arcEndIsBound(box, arc, START_POINT) && arcEndIsBound(box, arc, END_POINT))
-            arc->setSweepAngleKeepingEnd(valueDeg * M_PI / 180.0);
-        else
-            arc->setSweepAngleKeepingStart(valueDeg * M_PI / 180.0);
-        arc->setupGPU();
-        ConstraintSolver::settleAfterDimensionChange(box);
-        return true;
+        // TUTARLILIK KAPISI (2026-12-21, kullanıcı telefonda buldu): bu yol sonucu koşulsuz kabul ediyordu. Merkezi orijinde, iki
+        // ucu çizgilere bağlı yaya 20° verilince (R 20 → 83 gerekir) çözücü takılıyor, çizim 1.17 sapmayla bozuk ama YEŞİL kalıyordu.
+        // Artık öbür ölçüler gibi: doğrudan deneme, olmazsa adımlı yaklaşma, o da olmazsa hiçbir şey değişmez.
+        const std::string failure = TR("Bu açı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "This angle cannot be set; it conflicts with other constraints. Remove one of the constraints.");
+        const auto once = [&](double deg) {
+            ConstraintSolver::DimensionEditGuard guard(box, a);
+            std::vector<GeometricConstraint> saved = box->geometricConstraints;
+            box->geometricConstraints.erase(
+                std::remove_if(box->geometricConstraints.begin(), box->geometricConstraints.end(),
+                    [a](const GeometricConstraint& gc) {
+                        return gc.type == GC_ANGLE && gc.shape == a && gc.shapeB == nullptr && gc.axisRef == CMC_GRIP;
+                    }),
+                box->geometricConstraints.end()
+            );
+            box->geometricConstraints.push_back({GC_ANGLE, a, nullptr, NONE, NONE, deg, CMC_GRIP});
+            // Ön konumlama: bitiş ucu bağlı, başlangıç serbestse BİTİŞ yerinde kalır, başlangıç
+            // yeni açıya gider (kullanıcı kararı 2026-12-07: eskiden hep başlangıç korunuyordu,
+            // bitişe bağlı mekanizma ölçüyü karşılamak için dönüyordu — petrol pompasında krank
+            // 58.2° → 69.5°). Diğer üç durumda (ikisi bağlı / ikisi serbest / yalnız başlangıç
+            // bağlı) eski davranış: başlangıç korunur.
+            if (!arcEndIsBound(box, arc, START_POINT) && arcEndIsBound(box, arc, END_POINT))
+                arc->setSweepAngleKeepingEnd(deg * M_PI / 180.0);
+            else
+                arc->setSweepAngleKeepingStart(deg * M_PI / 180.0);
+            arc->setupGPU();
+            return guard.settleOrRestore(a, saved, failure);
+        };
+        ConstraintSolver::FullyConstrainedFlagsDefer deferFlags(box);
+        const double from = arc->getSweepAngle() * 180.0 / M_PI;
+        return once(valueDeg) || DimensionalConstraints::stepToValue(box, a, nullptr, from, valueDeg, failure, once, nullptr, kArcSweepStepDeg);
     }
 
     if (!dynamic_cast<Line*>(a)) return false;

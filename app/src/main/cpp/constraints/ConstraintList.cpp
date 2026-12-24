@@ -1,3 +1,4 @@
+#include "ConstraintVisibility.h"
 #include "ConstraintList.h"
 #include "../rendering/ConstraintHitTester.h"
 #include "../ShapeBox.h"
@@ -168,26 +169,37 @@ std::string ConstraintList::describe(const ShapeBox* box) {
         const char* title = TR("Kısıtlama", "Constraint");
         typeInfo(gc, iconKey, title);
         os << "G|" << i << "|" << iconKey << "|" << sanitize(labelFor(box, gc))
-           << "|" << (gc.hidden ? 1 : 0) << "\n";
+           << "|" << (constraint_view::isHidden(gc, false) ? 1 : 0) << "\n";
     }
     for (size_t i = 0; i < box->coincidentGroups.size(); ++i) {
         const auto& g = box->coincidentGroups[i];
         os << "C|" << i << "|coincident|" << sanitize(labelForGroup(box, g))
-           << "|" << (g.hidden ? 1 : 0) << "\n";
+           << "|" << (constraint_view::isHidden(g, false) ? 1 : 0) << "\n";
     }
     return os.str();
 }
 
 bool ConstraintList::setHidden(ShapeBox* box, char kind, int index, bool hidden) {
     if (!box || index < 0) return false;
+    // Hepsini gizle / göster'deyken tek göz: ekranda görünen hâl tek tek işlenir, sonra yalnız bu satır değişir.
+    if (constraint_view::mode == constraint_view::HIDE_ALL || constraint_view::mode == constraint_view::SHOW_ALL) {
+        if (constraint_view::mode == constraint_view::HIDE_ALL) {
+            auto bulk = [](auto& c) { if (!c.hidden) c.hidden = c.bulkHidden = true; };
+            for (auto& gc : box->geometricConstraints) bulk(gc);
+            for (auto& g : box->coincidentGroups) bulk(g);
+        } else setAllHidden(box, false);
+        constraint_view::mode = constraint_view::CUSTOM;
+    }
     if (kind == 'G') {
         if (index >= (int)box->geometricConstraints.size()) return false;
-        box->geometricConstraints[index].hidden = hidden;
+        box->geometricConstraints[index].hidden = hidden; box->geometricConstraints[index].bulkHidden = false;
+        box->geometricConstraints[index].pinned = !hidden && constraint_view::mode == constraint_view::AUTO;
         return true;
     }
     if (kind == 'C') {
         if (index >= (int)box->coincidentGroups.size()) return false;
-        box->coincidentGroups[index].hidden = hidden;
+        box->coincidentGroups[index].hidden = hidden; box->coincidentGroups[index].bulkHidden = false;
+        box->coincidentGroups[index].pinned = !hidden && constraint_view::mode == constraint_view::AUTO;
         return true;
     }
     return false;
@@ -223,6 +235,6 @@ bool ConstraintList::selectShapesOf(ShapeBox* box, char kind, int index) {
 
 void ConstraintList::setAllHidden(ShapeBox* box, bool hidden) {
     if (!box) return;
-    for (auto& gc : box->geometricConstraints) gc.hidden = hidden;
-    for (auto& g : box->coincidentGroups)      g.hidden = hidden;
+    for (auto& gc : box->geometricConstraints) { gc.hidden = hidden; gc.pinned = gc.bulkHidden = false; }
+    for (auto& g : box->coincidentGroups)      { g.hidden = hidden; g.pinned = g.bulkHidden = false; }
 }

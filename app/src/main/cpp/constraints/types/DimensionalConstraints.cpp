@@ -7,12 +7,14 @@
 #include "../solver/ConstraintSolver.h"
 #include "../../ShapeBox.h"
 #include "../../editing/CornerArtifacts.h"
+#include "../../primitives/Arc.h"
 #include "../../primitives/Line.h"
 #include <unordered_map>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <string>
+#include "../../utils/DisplayFormat.h"
 #include "../../utils/Lang.h"
 
 namespace {
@@ -23,13 +25,20 @@ namespace {
 // değerden yeniye uyarlamalı adımlarla gidilir; hedefe varılamazsa HİÇBİR şey değişmez.
 const int kMaxContinuationAttempts = 40;
 const double kMinContinuationStepRatio = 1.0 / 64.0;
+const double kEditCollapseRatio = 1e-3;   // adımlı yarıçap düzenlemesinde başka bir daire başlangıcının bu oranının altına inemez
+const double kLimitStep = 1e-4;   // sınır ararken en küçük adım (mm). 5e-4 yetmiyordu: 14.4605'te durup 14.46 yerine 14.47 öneriyordu
+const double kLimitProbe = 5e-4;  // "ters yönde oynuyor mu" yoklamasının en küçük adımı
+static const char* radiusConflictMsg() { return
+    TR("Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The radius of this shape cannot be set; it conflicts with other constraints. Remove one of the constraints."); }
 static const char* continuationTimeoutMsg() { return
     TR("Bu değişiklik tek seferde hesaplanamadı. Değeri daha küçük adımlarla değiştirin.", "This change could not be computed in one step. Change the value in smaller steps."); }
 
 template <class Pred, class Add>
-bool addWithContinuationOnce(ShapeBox* box, Shape* a, Shape* b, double value, Pred isSameDimension, Add add) {
-    bool hadOld = false;
-    double oldValue = 0.0;
+bool addWithContinuationOnce(ShapeBox* box, Shape* a, Shape* b, double value, Pred isSameDimension, Add add,
+                             const double* measured, double* outLimit) {
+    // measured: ölçü henüz yoksa adımlı yaklaşmanın başlayacağı şu anki değer (verilmezse yeni ölçü adımlanmaz).
+    bool hadOld = measured != nullptr;
+    double oldValue = measured ? *measured : 0.0;
     for (const auto& gc : box->geometricConstraints) {
         if (isSameDimension(gc)) { hadOld = true; oldValue = gc.value; break; }
     }
@@ -45,7 +54,7 @@ bool addWithContinuationOnce(ShapeBox* box, Shape* a, Shape* b, double value, Pr
     box->pendingConstraintWarning = failure;
 
     bool timedOut = false;
-    if (DimensionalConstraints::stepToValue(box, a, b, oldValue, value, failure, add, &timedOut)) return true;
+    if (DimensionalConstraints::stepToValue(box, a, b, oldValue, value, failure, add, &timedOut, 0.0, outLimit)) return true;
     if (timedOut) return false;
     // Pahlı köşenin açısını dolaylı değiştiren düzenleme (ör. tabana göre bacak açısı): pahlar
     // gevşetilip yeniden denenir (35. teknik resim).
@@ -67,9 +76,10 @@ bool addWithContinuationOnce(ShapeBox* box, Shape* a, Shape* b, double value, Pr
 // kararda: ConstraintSolver::CentralJacobianScope. Süre aşımı ve giriş reddi (boş uyarı) yeniden denenmez. Ret olan her yol
 // geometriyi kendisi geri yüklüyor; ikinci deneme de olmazsa ilk ret mesajı kalır.
 template <class Pred, class Add>
-bool addWithContinuation(ShapeBox* box, Shape* a, Shape* b, double value, Pred isSameDimension, Add add) {
+bool addWithContinuation(ShapeBox* box, Shape* a, Shape* b, double value, Pred isSameDimension, Add add,
+                         const double* measured = nullptr, double* outLimit = nullptr) {
     ConstraintSolver::FullyConstrainedFlagsDefer deferFlags(box);   // ara adımlarda gösterge yok, sonda bir kez
-    if (addWithContinuationOnce(box, a, b, value, isSameDimension, add)) return true;
+    if (addWithContinuationOnce(box, a, b, value, isSameDimension, add, measured, outLimit)) return true;
     const std::string failure = box->pendingConstraintWarning;
     if (failure.empty() || failure == continuationTimeoutMsg() || ConstraintSolver::sCentralJacobianDepth > 0) return false;
     box->pendingConstraintWarning.clear();
@@ -163,7 +173,7 @@ int DimensionalConstraints::continuationBudgetMs = 2000;
 
 bool DimensionalConstraints::stepToValue(ShapeBox* box, Shape* a, Shape* b, double from, double to,
                                          const std::string& failure, const std::function<bool(double)>& add,
-                                         bool* outTimedOut, double maxStep) {
+                                         bool* outTimedOut, double maxStep, double* outLimit) {
     std::vector<GeometricConstraint> saved = box->geometricConstraints;
     ConstraintSolver::DimensionEditGuard guard(box, a, b);
     const double target = to, total = std::fabs(target - from);
@@ -173,13 +183,16 @@ bool DimensionalConstraints::stepToValue(ShapeBox* box, Shape* a, Shape* b, doub
     // Çözüm sahne kilidi altında çalışır ve arayüzü bekletir: çözümsüz bir istekte denemeler
     // süre sınırıyla kesilmezse uygulama "yanıt vermiyor" durumuna düşer (emülatörde ölçüldü).
     const auto start = std::chrono::steady_clock::now();
-    bool timedOut = false;
+    bool timedOut = false, limitExists = false;
+    // Çizimin tutarlılık payının (1e-6 × açıklık) belirgin üstünde kalmalı: yoksa kilitli bir yarıçap "oynuyor" görünür.
+    const double probeStep = outLimit ? std::max(kLimitProbe, 3e-6 * ConstraintSolver::subgraphScale(box, a).span) : 0.0;
     // maxStep verilmişse (mekanizma açısı, 2026-11-20 ölçümü: dört çubuk iletim açısı): ince adımlar GEREKİR — 40 deneme ve
     // "toplamın 1/64'ü" alt sınırı 35 ulaşılabilir hedefin 24'ünü reddettiriyordu; deneme sayısını süre bütçesi (2 sn) sınırlar,
     // alt sınır maxStep / 64.
-    const int maxAttempts = maxStep > 0.0 ? 4000 : kMaxContinuationAttempts;
-    const double minStep = maxStep > 0.0 ? maxStep / 64.0 : total * kMinContinuationStepRatio;
-    for (int attempt = 0; attempt < maxAttempts; ++attempt) {
+    const int maxAttempts = maxStep > 0.0 ? 4000 : outLimit ? 2 * kMaxContinuationAttempts : kMaxContinuationAttempts;
+    double minStep = maxStep > 0.0 ? maxStep / 64.0 : total * kMinContinuationStepRatio;
+    for (int attempt = 0; ; ++attempt) {
+        if (attempt >= maxAttempts) { timedOut = outLimit != nullptr; break; }   // sınır aranırken yarıda kaldı: kesin değil
         const auto elapsed = std::chrono::steady_clock::now() - start;
         if (std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() >=
             DimensionalConstraints::continuationBudgetMs) {
@@ -194,11 +207,26 @@ bool DimensionalConstraints::stepToValue(ShapeBox* box, Shape* a, Shape* b, doub
             step = clampStep(step * 1.5);
         } else {
             step *= 0.5;
-            if (std::fabs(step) < minStep) break;
+            if (std::fabs(step) >= minStep) continue;
+            if (!outLimit || limitExists) break;
+            // Sınır aranıyor. Hiç ilerlenemediyse önce ters yön denenir: orada da oynamıyorsa değer kilitlidir, sınır yoktur.
+            // Sınırın dibinde (çift kök) yalnız çok küçük adım tutar, bu yüzden yoklama küçülerek yinelenir.
+            bool moves = current != from;
+            if (!moves) {
+                std::vector<GeometricConstraint> atStart = box->geometricConstraints;
+                ConstraintSolver::DimensionEditGuard probe(box, a, b);
+                for (double back = std::max(std::fabs(step), 16.0 * probeStep); !moves && back >= probeStep; back *= 0.5)
+                    moves = add(from - std::copysign(back, step));
+                if (moves) probe.restoreAndReport(atStart, failure);
+            }
+            if (!moves) break;
+            limitExists = true;
+            minStep = kLimitStep;
         }
     }
     guard.restoreAndReport(saved, timedOut ? continuationTimeoutMsg() : failure);
     if (outTimedOut) *outTimedOut = timedOut;
+    if (outLimit && (timedOut ? current != from : limitExists)) *outLimit = current;
     return false;
 }
 
@@ -211,9 +239,65 @@ bool DimensionalConstraints::addLength(ShapeBox* box, Shape* line, double value)
 
 bool DimensionalConstraints::addRadius(ShapeBox* box, Shape* circleShape, double value) {
     if (!box || !circleShape) return false;
-    return addWithContinuation(box, circleShape, nullptr, value,
-        [circleShape](const GeometricConstraint& gc) { return gc.type == GC_RADIUS && gc.shape == circleShape; },
-        [&](double v) { return addRadiusOnce(box, circleShape, v); });
+    double cx, cy, now = 0.0, limit = 0.0;
+    const bool known = GeometricConstraints::getCircleData(circleShape, cx, cy, now);
+    // YOK OLAN DAİRE: çözücünün çöküş kapısı (kCollapseFloorRatio) her adımı KENDİ başlangıcıyla kıyaslar; sınırı arayan ince
+    // adımlar onu azar azar aşıp planeti sıfıra indiriyordu (güneş R20 → 40, çember R40). Burada ölçüt düzenlemenin başıdır.
+    std::vector<std::pair<Shape*, double>> others;
+    std::vector<Shape*> sub;
+    ConstraintSolver::collectSubgraph(box, circleShape, sub);
+    for (Shape* s : sub) {
+        double r;
+        if (s != circleShape && !isRadiusLocked(box, s) && GeometricConstraints::getCircleData(s, cx, cy, r)) others.push_back({s, r});
+    }
+    // TERS DÖNEN YAY (2026-12-21): çok büyük yarıçapta (R20 → 2515) açıklık alt sınıra (kMinArcSweep) dayanınca çözücü yayın
+    // tümleyenine (1° → 357°) atlıyor, çizgiler merkezin öbür yanına geçiyordu. Tek adımda yarım turdan çok değişen açıklık
+    // başka bir daldır: adım reddedilir, adımlı yaklaşma sürekli yoldan gider ya da sınırı söyler.
+    std::vector<Arc*> arcs;
+    for (Shape* s : sub) if (auto* arc = dynamic_cast<Arc*>(s)) if (!arc->isWholeCircle()) arcs.push_back(arc);
+    const auto addStep = [&](double v) {
+        if (others.empty() && arcs.empty()) return addRadiusOnce(box, circleShape, v);
+        ConstraintSolver::DimensionEditGuard guard(box, circleShape);
+        std::vector<GeometricConstraint> saved = box->geometricConstraints;
+        std::vector<double> sweeps;
+        for (Arc* arc : arcs) sweeps.push_back(arc->getSweepAngle());
+        if (!addRadiusOnce(box, circleShape, v)) return false;
+        for (size_t i = 0; i < arcs.size(); ++i)
+            if (std::fabs(arcs[i]->getSweepAngle() - sweeps[i]) > M_PI) {
+                guard.restoreAndReport(saved, radiusConflictMsg());
+                return false;
+            }
+        for (const auto& o : others) {
+            double r;
+            if (GeometricConstraints::getCircleData(o.first, cx, cy, r) && r < kEditCollapseRatio * o.second) {
+                guard.restoreAndReport(saved, radiusConflictMsg());
+                return false;
+            }
+        }
+        return true;
+    };
+    if (addWithContinuation(box, circleShape, nullptr, value,
+            [circleShape](const GeometricConstraint& gc) { return gc.type == GC_RADIUS && gc.shape == circleShape; },
+            addStep, known ? &now : nullptr, &limit)) return true;
+    // Ret, ama yarıçap bir yere kadar değişebiliyor: "çelişiyor" yerine girilebilecek sınır söylenir (kullanıcı 2026-12-20:
+    // "başkaları ölçüyü silip yeniden vermeyi bilmeyebilir"). Ulaşılan yana yuvarlanır ki yazılan değer kabul edilsin.
+    if (limit > 0.0 && !box->pendingConstraintWarning.empty()) {
+        const bool lower = value < limit;
+        const double unit = limit < 1.0 ? 1000.0 : 100.0;
+        const double shown = (lower ? std::ceil(limit * unit - 1e-6) : std::floor(limit * unit + 1e-6)) / unit;
+        char num[64];
+        std::snprintf(num, sizeof num, "%.*f", limit < 1.0 ? kDisplayDecimals : 2, shown);
+        const std::string n = num;
+        // Süre sınır kesinleşmeden dolduysa "en az / en çok" denemez; yalnız varılan değer söylenir.
+        // KISA tut: Android bildirimi (toast) iki satırda kesiyor, uzun metinde sayının arkası görünmüyordu (emülatör, 2026-12-21).
+        if (box->pendingConstraintWarning == continuationTimeoutMsg())
+            box->pendingConstraintWarning = TR("Tek seferde hesaplanamadı. Önce ", "Too far for one step. Enter ") + n + TR(" girin, sonra devam edin.", " first, then continue.");
+        else if (lower)
+            box->pendingConstraintWarning = TR("Bu çizimde yarıçap en az ", "The smallest radius possible in this drawing is ") + n + TR(" olabilir.", ".");
+        else
+            box->pendingConstraintWarning = TR("Bu çizimde yarıçap en çok ", "The largest radius possible in this drawing is ") + n + TR(" olabilir.", ".");
+    }
+    return false;
 }
 
 bool DimensionalConstraints::addEllipseAxis(ShapeBox* box, Shape* ellipse, ShapeType axis, double value) {
@@ -364,12 +448,12 @@ bool DimensionalConstraints::addRadiusOnce(ShapeBox* box, Shape* circleShape, do
     box->geometricConstraints.push_back({GC_RADIUS, circleShape, nullptr, NONE, NONE, value});
     box->pendingConstraintWarning.clear();
     if (!ConstraintSolver::solveAndCommitOrReject(box, circleShape, nullptr, false, NONE,
-            TR("Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The radius of this shape cannot be set; it conflicts with other constraints. Remove one of the constraints."))) {
+            radiusConflictMsg())) {
         box->geometricConstraints = std::move(savedConstraints);
         return false;
     }
     return guard.settleOrRestore(circleShape, savedConstraints,
-        TR("Bu şeklin yarıçapı ayarlanamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "The radius of this shape cannot be set; it conflicts with other constraints. Remove one of the constraints."));
+        radiusConflictMsg());
 }
 
 bool DimensionalConstraints::isEllipseAxisLocked(const ShapeBox* box, Shape* ellipse, ShapeType axis) {

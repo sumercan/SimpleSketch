@@ -37,6 +37,8 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         native-lib.cpp
         core/GLES_Renderer.cpp
         core/ModeDispatcher.cpp
+        core/AimTarget.cpp
+        rendering/AimRenderer.cpp
         ShapeBox.cpp
         input/InputHandler.cpp
         drawing/DrawingManager.cpp

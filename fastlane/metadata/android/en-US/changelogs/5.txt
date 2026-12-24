@@ -1,0 +1,8 @@
+• Draw with a cross: it sits above your finger, so you see where the point goes. The old way: Settings → Pen.
+• Select with the cross: press and hold an empty spot, then Select.
+• Move arrows and a trash can next to the selected shape.
+• Constraints and dimensions are hidden once a shape turns green.
+• Short practice for all 35 tools.
+• Settings: 12 backgrounds, ruler, grid.
+• A tangent circle takes the shortest way; impossible radii show the limit.
+• Uses less battery.

@@ -31,19 +31,34 @@ class RulerView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     /** Şeridin kalınlığı (px). */
     val thickness = SIZE_DP * dp
 
-    private val background = Paint().apply { color = context.getColor(R.color.sketch_bg); alpha = 150 }
-    private val edge = Paint().apply { color = context.getColor(R.color.sketch_outline); strokeWidth = max(1f, dp * 0.75f) }
-    private val major = Paint().apply { color = context.getColor(R.color.sketch_text); strokeWidth = max(1f, dp * 0.75f) }
-    private val minor = Paint().apply { color = context.getColor(R.color.sketch_text_muted); strokeWidth = max(1f, dp * 0.75f) }
-    private val zeroX = Paint().apply { color = context.getColor(R.color.sketch_axis_y); strokeWidth = 1.5f * dp }   // X = 0: Y ekseninin rengi
-    private val zeroY = Paint().apply { color = context.getColor(R.color.sketch_axis_x); strokeWidth = 1.5f * dp }   // Y = 0: X ekseninin rengi
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(R.color.sketch_text); textSize = 10f * dp; typeface = Typeface.DEFAULT
-    }
+    private val background = Paint()
+    private val edge = Paint().apply { strokeWidth = max(1f, dp * 0.75f) }
+    private val major = Paint().apply { strokeWidth = max(1f, dp * 0.75f) }
+    private val minor = Paint().apply { strokeWidth = max(1f, dp * 0.75f) }
+    private val zeroX = Paint().apply { strokeWidth = 1.5f * dp }   // X = 0: Y ekseninin rengi
+    private val zeroY = Paint().apply { strokeWidth = 1.5f * dp }   // Y = 0: X ekseninin rengi
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f * dp; typeface = Typeface.DEFAULT }
 
     private val axisName = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 16f * dp; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-        setShadowLayer(2f * dp, 0f, 0f, 0xFF000000.toInt())     // çizgi ya da ızgara üstünde de okunsun
+    }
+
+    init { setLightCanvas(false) }
+
+    /** Şerit yarı saydam: renkleri tuvalin zeminine uyar (açık zeminde koyu yazı). */
+    fun setLightCanvas(light: Boolean) {
+        fun pick(dark: Int, onLight: Int) = context.getColor(if (light) onLight else dark)
+        background.color = pick(R.color.sketch_bg, R.color.white)
+        background.alpha = 150
+        edge.color = pick(R.color.sketch_outline, R.color.ruler_light_edge)
+        major.color = pick(R.color.sketch_text, R.color.ruler_light_text)
+        minor.color = pick(R.color.sketch_text_muted, R.color.ruler_light_minor)
+        label.color = major.color
+        zeroX.color = pick(R.color.sketch_axis_y, R.color.ruler_light_axis_y)
+        zeroY.color = pick(R.color.sketch_axis_x, R.color.ruler_light_axis_x)
+        // Eksen adı çizgi ya da ızgara üstünde de okunsun
+        axisName.setShadowLayer(2f * dp, 0f, 0f, context.getColor(if (light) R.color.white else R.color.black))
+        invalidate()
     }
 
     /** Cetvel şeritleri görünsün mü (eksen adları bundan bağımsız). */

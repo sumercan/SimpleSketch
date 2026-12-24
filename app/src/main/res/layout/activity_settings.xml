@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:fitsSystemWindows="true"
+    android:background="@drawable/bg_blueprint">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="20dp">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_back"
+            android:contentDescription="@string/settings_back"
+            app:tint="@color/sketch_text" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:text="@string/menu_settings"
+            android:textColor="@color/sketch_text"
+            android:textSize="22sp"
+            android:fontFamily="sans-serif-medium" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="24dp">
+
+            <TextView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingBottom="4dp"
+                android:text="@string/settings_drawing" android:textColor="@color/sketch_accent"
+                android:textSize="14sp" android:fontFamily="sans-serif-medium" />
+
+            <LinearLayout
+                android:id="@+id/rowDrawMode"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:gravity="center_vertical" android:orientation="vertical"
+                android:paddingStart="20dp" android:paddingEnd="20dp"
+                android:background="?attr/selectableItemBackground">
+                <TextView
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/settings_draw_mode"
+                    android:textColor="@color/sketch_text" android:textSize="16sp" />
+                <TextView android:id="@+id/drawModeName"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Görünüm (tuvaldeki Görünüm kartıyla aynı değerler: ViewSettings) -->
+            <TextView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="4dp"
+                android:text="@string/settings_view" android:textColor="@color/sketch_accent"
+                android:textSize="14sp" android:fontFamily="sans-serif-medium" />
+
+            <LinearLayout
+                android:id="@+id/rowBackground"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:gravity="center_vertical"
+                android:paddingStart="20dp" android:paddingEnd="20dp"
+                android:background="?attr/selectableItemBackground">
+
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginEnd="12dp" android:orientation="vertical">
+                    <TextView
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/settings_canvas_background"
+                        android:textColor="@color/sketch_text" android:textSize="16sp" />
+                    <TextView android:id="@+id/backgroundName"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        
+                        android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+                </LinearLayout>
+                <View android:id="@+id/backgroundSample" android:layout_width="40dp" android:layout_height="28dp" />
+                <ImageView android:id="@+id/backgroundArrow" android:layout_width="24dp" android:layout_height="24dp"
+                    android:layout_marginStart="12dp" android:src="@drawable/ic_expand"
+                    android:importantForAccessibility="no" app:tint="@color/sketch_text_muted" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/backgroundPalette"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:visibility="gone"
+                android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingBottom="8dp">
+
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="4dp"
+                    android:text="@string/settings_canvas_background_note" android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="4dp"
+                    android:text="@string/background_group_dark" android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+
+                <LinearLayout android:id="@+id/darkBackgrounds" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="vertical" />
+
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="4dp"
+                    android:text="@string/background_group_light" android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+
+                <LinearLayout android:id="@+id/lightBackgrounds" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="vertical" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowConstraints"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:gravity="center_vertical" android:orientation="vertical"
+                android:paddingStart="20dp" android:paddingEnd="20dp"
+                android:background="?attr/selectableItemBackground">
+                <TextView
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/settings_constraints"
+                    android:textColor="@color/sketch_text" android:textSize="16sp" />
+                <TextView android:id="@+id/constraintsName"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowRuler"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:gravity="center_vertical"
+                android:paddingStart="20dp" android:paddingEnd="20dp"
+                android:background="?attr/selectableItemBackground">
+
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginEnd="12dp" android:orientation="vertical">
+                    <TextView
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/tool_ruler"
+                        android:textColor="@color/sketch_text" android:textSize="16sp" />
+                    <TextView
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/settings_ruler_note"
+                        android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+                </LinearLayout>
+                <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/switchRuler"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:clickable="false" android:focusable="false" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowGrid"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="64dp" android:gravity="center_vertical"
+                android:paddingStart="20dp" android:paddingEnd="20dp"
+                android:background="?attr/selectableItemBackground">
+
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginEnd="12dp" android:orientation="vertical">
+                    <TextView
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/tool_grid"
+                        android:textColor="@color/sketch_text" android:textSize="16sp" />
+                    <TextView
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/settings_grid_note"
+                        android:textColor="@color/sketch_text_muted" android:textSize="13sp" />
+                </LinearLayout>
+                <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/switchGrid"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:clickable="false" android:focusable="false" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

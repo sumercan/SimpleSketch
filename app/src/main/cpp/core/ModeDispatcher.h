@@ -8,8 +8,22 @@ class GLESRenderer;
 
 #include <functional>
 
+// Parmak modunda artının altında ne var: nişan alırken parlar, parmak kalkınca O seçilir (bkz. ModeDispatcher::aimTarget).
+struct AimTarget {
+    enum Kind { NOTHING, SHAPE, GRIP, AXIS_X, AXIS_Y, ORIGIN, CONSTRAINT, FREE };   // FREE: araç boş yeri de kabul ediyor
+    Kind kind = NOTHING;
+    Shape* shape = nullptr;
+    ShapeType part = NONE;                 // GRIP: hangi uç / merkez
+    double from = 0, to = -1;              // Kırp: silinecek aralık (bkz. TrimTool::goneSpan); to < from: şeklin tamamı
+    int geom = -1, coincident = -1;        // CONSTRAINT: silinecek kısıt
+    float minX = 0, minY = 0, maxX = 0, maxY = 0;   // CONSTRAINT: simgenin / sayının kutusu
+};
+
 class ModeDispatcher {
 public:
+    // Seçili araç (x, y)'de neyi alır? Sahneye dokunmaz. Araçların kendi arama yollarını kullanır; ikisinin AYNI şeyi
+    // bulduğunu test_aim_target_matches_tools her araçta rastgele noktalarla denetler (core/AimTarget.cpp).
+    static AimTarget aimTarget(GLESRenderer* r, float worldX, float worldY);
     static bool handleIntersectionMode(GLESRenderer* r, int action, float worldX, float worldY);
     static bool handleCoincidentMode(GLESRenderer* r, int action, float worldX, float worldY);
     static bool handleGeometricConstraintMode(GLESRenderer* r, float worldX, float worldY, GeometricConstraintType gcType);
@@ -40,6 +54,7 @@ public:
     static Shape* resolveExtendTarget(GLESRenderer* r, float worldX, float worldY);   // Uzat için aynı
 
 private:
+    static bool findConstraintAt(GLESRenderer* r, float worldX, float worldY, AimTarget& out);
     // Grip-öncelikli modların (Çakışıklık / Sabit Nokta / Simetri /
     // Nokta-Şekil-Üzerinde) ORTAK nokta seçme döngüsü. Gövde hit'lerini atlar,
     // tolerans içindeki grip'lerden EN YAKINI'nı döndürür. Tolerans içinde hiç

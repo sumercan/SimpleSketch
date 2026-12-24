@@ -80,6 +80,7 @@ object IconHelp {
 
         // Kısıtlamalar
         R.string.tool_intersection to R.string.help_intersection,
+        R.string.settings_constraints to R.string.help_constraint_view,
         R.string.tool_show_construction to R.string.help_show_construction,
         R.string.tool_snap to R.string.help_snap,
         R.string.tool_grid to R.string.help_grid,
@@ -103,6 +104,18 @@ object IconHelp {
         R.string.tool_angle to R.string.help_angle,
     )
 
+    /** Parmak modunda ([FingerAim]) farklı kullanılan çizim araçları. */
+    private val aimTexts = mapOf(
+        R.string.shape_point to R.string.help_point_aim,
+        R.string.shape_line to R.string.help_line_aim,
+        R.string.shape_arc to R.string.help_arc_aim,
+        R.string.shape_circle to R.string.help_circle_aim,
+        R.string.shape_rectangle to R.string.help_rectangle_aim,
+        R.string.shape_polyline to R.string.help_polyline_aim,
+        R.string.shape_polygon to R.string.help_polygon_aim,
+        R.string.shape_ellipse to R.string.help_ellipse_aim,
+    )
+
     private const val HIDE_AFTER_RELEASE_MS = 2500L
 
     private val handler = Handler(Looper.getMainLooper())
@@ -118,9 +131,11 @@ object IconHelp {
         }
     }
 
-    fun textFor(ctx: android.content.Context, description: CharSequence?): String? {
+    fun textFor(ctx: android.content.Context, description: CharSequence?, aim: Boolean = ViewSettings.fingerMode(ctx)): String? {
         val d = description?.toString() ?: return null
-        return texts.firstOrNull { ctx.getString(it.first) == d }?.let { ctx.getString(it.second) } ?: d
+        val name = texts.firstOrNull { ctx.getString(it.first) == d } ?: return d
+        val aimed = if (aim) aimTexts[name.first] else null
+        return ctx.getString(aimed ?: name.second)
     }
 
     /**
@@ -130,8 +145,8 @@ object IconHelp {
     @SuppressLint("ClickableViewAccessibility")   // dokunuşu TÜKETMİYOR, yalnızca izliyor
     fun attachAll(root: View) {
         if (root is ImageButton || (root.isClickable && root.contentDescription != null)) {
-            val text = textFor(root.context, root.contentDescription) ?: return
-            root.setOnLongClickListener { show(it, text); true }
+            if (root.contentDescription == null) return
+            root.setOnLongClickListener { textFor(it.context, it.contentDescription)?.let { text -> show(it, text) }; true }
             root.setOnTouchListener { _, e ->
                 if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
                     handler.removeCallbacks(hideBubble)

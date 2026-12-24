@@ -24,6 +24,7 @@ class ProjectPickerActivity : AppCompatActivity() {
     private lateinit var emptyState: View
     private lateinit var countLabel: TextView
     private lateinit var draftCard: com.google.android.material.card.MaterialCardView
+    private lateinit var learnCard: View
     private val adapter = ProjectAdapter()
 
     private val openFileLauncher = registerForActivityResult(
@@ -70,50 +71,52 @@ class ProjectPickerActivity : AppCompatActivity() {
         emptyState = findViewById(R.id.emptyState)
         countLabel = findViewById(R.id.projectCount)
 
-        findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { SketchDialogs.showHelp(this, ::startTutorial) }
+        findViewById<ImageButton>(R.id.btnHelp).setOnClickListener { SketchDialogs.showHelp(this, ::startActivity) }
         findViewById<ImageButton>(R.id.btnLanguage).setOnClickListener { AppLanguage.showPicker(this) }
+        findViewById<ImageButton>(R.id.btnSettings).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
 
         setupDraftCard()
+        setupLearnCard()
 
         findViewById<MaterialButton>(R.id.btnNewDrawing).setOnClickListener { onNewDrawingClicked() }
         findViewById<MaterialButton>(R.id.btnOpenFromStorage).setOnClickListener {
             openFileLauncher.launch(arrayOf("application/json", "*/*"))
         }
 
-        maybeShowHelpOnFirstLaunch()
+        if (savedInstanceState == null && WelcomeActivity.isDue(this)) startActivity(WelcomeActivity.firstOpen(this))
     }
 
-    // --- Rehber ---
+    // --- Öğrenme yolu ---
     //
-    // Çizim ekranının hamburger menüsündeydi, 2026-09-03'te buraya taşındı (kullanıcı
-    // isteği): uygulamayı ilk açan kişinin gördüğü ekran burası. İlk açılışta bir kez
-    // kendiliğinden gösterilir; sonra başlıktaki "?" düğmesiyle her zaman açılabilir.
-    // 2026-12-16: aynı rehber çizim ekranının ≡ menüsünde de var (test kullanıcıları
-    // açıklamayı yetersiz buldu). İlk açılışta uzun metin yerine rehberli ilk çizim (Tutorial)
-    // ÖNERİLİR; bayrak adı değişti, güncelleyenler de öneriyi bir kez görür.
-    // Bayrak, ProjectStore'un kullandığı AYNI SharedPreferences dosyasında.
+    // İlk açılışta (yeni kurulum ya da güncelleme) WelcomeActivity kendiliğinden açılır; "?" ve ☰ → Yardım'dan her zaman
+    // ulaşılır. Yol bitene ya da × ile kaldırılana kadar burada "Öğrenmeye devam et" kartı durur.
 
-    private fun maybeShowHelpOnFirstLaunch() {
-        val prefs = getSharedPreferences("SimpleSketchPrefs", MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_HELP_SEEN, false)) return
-        SketchDialogs.builder(this)
-            .setTitle(R.string.tutorial_offer_title)
-            .setMessage(R.string.tutorial_offer_message)
-            .setNegativeButton(R.string.tutorial_offer_later, null)
-            .setPositiveButton(R.string.tutorial_offer_start) { _, _ -> startTutorial(tools = false) }
-            // Gösterince değil KAPATINCA: ekran döner/dil değişirse etkinlik yeniden kurulur, öneri kaybolmasın.
-            .setOnDismissListener { prefs.edit().putBoolean(KEY_HELP_SEEN, true).apply() }
-            .show()
+    private fun setupLearnCard() {
+        learnCard = findViewById(R.id.learnCard)
+        learnCard.findViewById<TextView>(R.id.projectName).setText(R.string.learn_card_title)
+        learnCard.findViewById<android.widget.ImageView>(R.id.projectIcon).setImageResource(R.drawable.ic_new)
+        learnCard.setOnClickListener { startActivity(Intent(this, WelcomeActivity::class.java)) }
+        learnCard.findViewById<ImageButton>(R.id.btnMenu).apply {
+            setImageResource(R.drawable.ic_close)
+            contentDescription = getString(R.string.learn_card_hide)
+            setOnClickListener {
+                WelcomeActivity.hideCard(context)
+                refreshLearnCard()
+                toast(getString(R.string.learn_card_hidden))
+            }
+        }
     }
 
-    private fun startTutorial(tools: Boolean) = startActivity(
-        Intent(this, MainActivity::class.java).putExtra(ProjectStore.EXTRA_TUTORIAL, true)
-            .putExtra(ProjectStore.EXTRA_TUTORIAL_TOOLS, tools))
+    private fun refreshLearnCard() {
+        learnCard.visibility = if (WelcomeActivity.showsCard(this)) View.VISIBLE else View.GONE
+        learnCard.findViewById<TextView>(R.id.projectMeta).text = WelcomeActivity.progressText(this)
+    }
 
     override fun onResume() {
         super.onResume()
         refreshProjectList()
         refreshDraftCard()
+        refreshLearnCard()
         // Önceki oturum beklenmedik kapandıysa (BugReport.onProcessStart saptadı) bir kez sor.
         BugReport.maybePromptAfterCrash(this)
     }
@@ -126,8 +129,10 @@ class ProjectPickerActivity : AppCompatActivity() {
     private fun setupDraftCard() {
         draftCard = findViewById(R.id.draftCard)
         draftCard.findViewById<TextView>(R.id.projectName).setText(R.string.draft_title)
-        draftCard.findViewById<android.widget.ImageView>(R.id.projectIcon)
-            .setImageResource(R.drawable.ic_draw)
+        draftCard.findViewById<android.widget.ImageView>(R.id.projectIcon).apply {
+            setImageResource(R.drawable.ic_draw)
+            setColorFilter(getColor(R.color.sketch_text))       // simgenin kendisi koyu
+        }
         draftCard.strokeColor = getColor(R.color.sketch_accent)
         val menuButton = draftCard.findViewById<ImageButton>(R.id.btnMenu)
         menuButton.contentDescription = getString(R.string.draft_options)
@@ -364,7 +369,6 @@ class ProjectPickerActivity : AppCompatActivity() {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private companion object {
-        const val KEY_HELP_SEEN = "has_seen_tutorial_offer"
         const val STATE_PENDING_URI = "pending_rename_uri"
         const val STATE_PENDING_NAME = "pending_rename_name"
     }

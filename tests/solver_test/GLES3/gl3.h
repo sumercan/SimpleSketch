@@ -23,6 +23,7 @@ typedef void GLvoid;
 #define GL_POINTS 0x0000
 #define GL_TRIANGLE_STRIP 0x0005
 #define GL_LINES 0x0001
+#define GL_TRIANGLES 0x0004
 #define GL_STREAM_DRAW 0x88E0
 #define GL_STATIC_DRAW 0x88E4
 #define GL_BLEND 0x0BE2
@@ -49,6 +50,7 @@ GLint glGetUniformLocation(GLuint program, const GLchar* name);
 void glUniform1i(GLint location, GLint v0);
 // GLES_Renderer / AxisAndGridRenderer (2026-11-18: Çakışık aracı ve çizim jestleri test düzeneğinde)
 void glUniform1f(GLint location, GLfloat v0);
+void glUniform2f(GLint location, GLfloat v0, GLfloat v1);
 void glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 void glUseProgram(GLuint program);
 void glClear(GLuint mask);

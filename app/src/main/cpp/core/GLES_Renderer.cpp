@@ -1,4 +1,6 @@
+#include "../constraints/ConstraintVisibility.h"
 #include "GLES_Renderer.h"
+#include "../utils/CanvasTheme.h"
 #include "../constraints/ConstraintList.h"
 #include "../rendering/DimensionLabelLayout.h"
 #include "../constraints/solver/ConstraintSolver.h"
@@ -6,6 +8,7 @@
 #include "../utils/DisplayFormat.h"
 #include "../constraints/types/AngleConstraint.h"
 #include "ModeDispatcher.h"
+#include "../rendering/AimRenderer.h"
 #include <android/log.h>
 #include "../utils/Utils.h"
 #include "../rendering/AxisAndGridRenderer.h"
@@ -70,7 +73,6 @@ void GLESRenderer::onSurfaceCreated() {
     }
     this->shaderProgram = Utils::loadShaderProgram(vShader.c_str(), fShader.c_str());
 
-    glClearColor(0.1f, 0.2f, 0.3f, 1.0f);
     setupAxes();
     LOGD("GLESRenderer::onSurfaceCreated end.");
 }
@@ -249,6 +251,7 @@ void GLESRenderer::screenToWorld(float screenX, float screenY, float& worldX, fl
 
 void GLESRenderer::handleTouch(int action, float x, float y) {
     SceneLock lock(sceneMutex());
+    if (action == ACTION_DOWN) pickScale = aimPlacing ? kAimPickScale : 1.0f;
 
     lastTouchWasMiss = false;
 
@@ -257,6 +260,7 @@ void GLESRenderer::handleTouch(int action, float x, float y) {
 
     switch (currentMode) {
         case DRAW:
+            drawingManager->endAimFlow();
             drawingManager->handleDrawTouch(action, worldX, worldY, globalThickness, zoomLevel);
             break;
         // SELECT artık eski PAN + MOVE modlarını da kapsıyor: bir nesneye/grip'e
@@ -266,7 +270,7 @@ void GLESRenderer::handleTouch(int action, float x, float y) {
         // (inputHandler->activeSelection) kullanarak doğru handler'a yönleniyor.
         case SELECT:
             if (action == ACTION_DOWN) {
-                inputHandler->handleMove(action, worldX, worldY, zoomLevel, nextUpdate,
+                inputHandler->handleMove(action, worldX, worldY, zoomLevel / pickScale, nextUpdate,
                                          multiDragPending, multiDragDX, multiDragDY);
                 if (inputHandler->activeSelection.bShape != nullptr) {
                     pendingRemoveIntersections = inputHandler->activeSelection.bShape->parent;
@@ -462,8 +466,109 @@ void GLESRenderer::handleTouch(int action, float x, float y) {
     }
 }
 
+void GLESRenderer::aimTouch(int phase, float x, float y) {
+    SceneLock lock(sceneMutex());
+    lastTouchWasMiss = false;
+    float worldX, worldY;
+    screenToWorld(x, y, worldX, worldY);
+    if (currentMode != DRAW) {
+        if (currentMode == BOX_SELECT) return;      // sürüklemeyle çalışır
+        if (currentMode == SELECT) { aimSelect(phase, x, y); return; }
+        if (phase == DrawingManager::AIM_TAP) {         // kısa dokunuş: artı çıkmadı, parmağın altı
+            pickAiming = false;
+            handleTouch(ACTION_DOWN, x, y);
+            return;
+        }
+        pickAiming = phase == DrawingManager::AIM_BEGIN || phase == DrawingManager::AIM_MOVE;
+        pickScale = kAimPickScale;
+        aimWorldX = worldX; aimWorldY = worldY;
+        // Hiçbir şey parlamıyorsa kaldırmak hiçbir şey yapmaz: araçtan çıkarmaz, önceki adımın seçimini düşürmez.
+        if (phase == DrawingManager::AIM_PLACE && ModeDispatcher::aimTarget(this, worldX, worldY).kind != AimTarget::NOTHING) {
+            aimPlacing = true;
+            handleTouch(ACTION_DOWN, x, y);
+            aimPlacing = false;
+        }
+        return;
+    }
+    drawingManager->aim(phase, worldX, worldY, globalThickness, zoomLevel);
+}
+
+// Basılı tutma menüsündeki SEÇ (2026-12-23): dar yerdeki şekli ya da ucu artıyla seçer. Önceki seçim bırakılır.
+void GLESRenderer::aimSelect(int phase, float x, float y) {
+    pickAiming = phase == DrawingManager::AIM_BEGIN || phase == DrawingManager::AIM_MOVE;
+    screenToWorld(x, y, aimWorldX, aimWorldY);
+    if (phase != DrawingManager::AIM_PLACE && phase != DrawingManager::AIM_TAP) { pickScale = kAimPickScale; return; }
+    pickScale = phase == DrawingManager::AIM_PLACE ? kAimPickScale : 1.0f;
+    if (ModeDispatcher::aimTarget(this, aimWorldX, aimWorldY).kind == AimTarget::NOTHING) return;
+    box->clearAllSelections();
+    aimPlacing = phase == DrawingManager::AIM_PLACE;
+    handleTouch(ACTION_DOWN, x, y);
+    aimPlacing = false;
+    handleTouch(ACTION_UP, x, y);
+}
+
+// TAŞI tutamağı: parmak tutamakta, şekil aynı miktarda kayar. (x, y) parmağın ekrandaki yeri.
+void GLESRenderer::dragSelection(int action, float x, float y) {
+    SceneLock lock(sceneMutex());
+    if (currentMode != SELECT) return;
+    float wx, wy;
+    screenToWorld(x, y, wx, wy);
+    if (action == ACTION_DOWN) {
+        const SelectedPart p = ShapeRepository::selectedPart(box);
+        if (p.count == 0 || p.derived) return;
+        double gx = 0, gy = 0;
+        const IntersectionData d = p.sel.bShape->parent->getIntersectionData();
+        if (p.sel.part == BODY_LINE) { gx = (d.line.x1 + d.line.x2) / 2; gy = (d.line.y1 + d.line.y2) / 2; }
+        else if (p.sel.part == BODY_ARC) {
+            const double a = d.arc.startAngle + d.arc.sweepAngle / 2;
+            gx = d.arc.cx + d.arc.radius * std::cos(a); gy = d.arc.cy + d.arc.radius * std::sin(a);
+        } else if (p.sel.part == BODY_ELLIPSE) box->getGripPosition(p.sel.bShape->parent, CENTER_POINT_ELLIPSE, gx, gy);
+        else box->getGripPosition(p.sel.bShape->parent, p.sel.part, gx, gy);
+        handleShiftX = (float)gx - wx; handleShiftY = (float)gy - wy;
+        inputHandler->beginSelectedDrag(p.sel, wx + handleShiftX, wy + handleShiftY, zoomLevel);
+        pendingRemoveIntersections = p.sel.bShape->parent;
+        return;
+    }
+    if (!inputHandler->fromHandle || !inputHandler->activeSelection.bShape) return;
+    inputHandler->handleMove(action, wx + handleShiftX, wy + handleShiftY, zoomLevel, nextUpdate, multiDragPending, multiDragDX, multiDragDY);
+    if (action != ACTION_UP) return;
+    pendingRecalcIntersections = inputHandler->lastMovedShape;
+    inputHandler->lastMovedShape = nullptr;
+    inputHandler->fromHandle = false;
+}
+
+bool GLESRenderer::getSelectionBox(double out[5]) const {
+    if (currentMode != SELECT || pickAiming || !inputHandler || screenWidth <= 0.f || viewWidth <= 0.f) return false;
+    const SelectedPart p = ShapeRepository::selectedPart(box);
+    if (p.count == 0) return false;
+    SceneBounds b;
+    if (p.grip) {
+        b.valid = box->getGripPosition(p.sel.bShape->parent, p.sel.part, b.minX, b.minY);
+        b.maxX = b.minX; b.maxY = b.minY;
+    } else {
+        std::vector<Shape*> chosen;
+        for (auto* s : box->shapes) if (s->isSelected()) chosen.push_back(s);
+        b = Geometry::shapesBounds(chosen);
+    }
+    double v[5];
+    if (!b.valid || !getRulerView(v)) return false;
+    out[0] = (p.derived ? 0 : 1) | (p.grip ? 0 : 2) |
+             (inputHandler->activeSelection.bShape && inputHandler->downMoved && !inputHandler->fromHandle ? 4 : 0);
+    out[1] = v[1] + b.minX * v[0]; out[2] = v[2] - b.maxY * v[0];
+    out[3] = v[1] + b.maxX * v[0]; out[4] = v[2] - b.minY * v[0];
+    return true;
+}
+
 bool GLESRenderer::isTouchOnEmptyCanvas() const {
     return currentMode == SELECT && inputHandler && inputHandler->panning();
+}
+
+bool GLESRenderer::isDraggingGrip() const {
+    if (currentMode != SELECT || !inputHandler || inputHandler->draggingMany() || !inputHandler->activeSelection.bShape) return false;
+    switch (inputHandler->activeSelection.part) {
+        case BODY_LINE: case BODY_ARC: case BODY_RING: case BODY_ELLIPSE: case NONE: return false;
+        default: return true;
+    }
 }
 
 void GLESRenderer::cancelActiveGesture() {
@@ -471,6 +576,7 @@ void GLESRenderer::cancelActiveGesture() {
     drawingManager->cancelDraw();
     inputHandler->cancel();
     nextUpdate.active = false;
+    pickAiming = false;
 }
 
 bool GLESRenderer::isIdleForRecording() const {
@@ -500,7 +606,7 @@ bool GLESRenderer::isIdleForRecording() const {
         dimensionApplyIsArray || dimensionApplyIsRotate || dimensionApplyIsScale)
         return false;
     if (pendingDeleteGeomIndex >= 0 || pendingDeleteCoincidentIndex >= 0 || draggingDimensionIndex >= 0 ||
-        boxSelectActive || multiDragPending || axisXSelected || axisYSelected || originSelected)
+        boxSelectActive || pickAiming || multiDragPending || axisXSelected || axisYSelected || originSelected)
         return false;
     if (!pendingTrimQueue.empty() || !pendingExtendQueue.empty()) return false;   // sahne kilidi altında (yazan da onu tutar)
     // inputHandler->pickCycleValid (üst üste uç döngüsü) engel DEĞİL: parça başlığına yazılır (SessionRecorder DPC).
@@ -529,7 +635,11 @@ void GLESRenderer::handleZoom(float focalX, float focalY, float scaleFactor) {
 
 void GLESRenderer::setMode(int mode, bool clearSelections) {
     SceneLock lock(sceneMutex());   // render() bu işaretçileri GL thread'inde tüketiyor
+    // Parmak modunda yarım şekil dokunuşlar arasında durur: çizimden çıkınca bırakılır.
+    if (mode != DRAW && currentMode == DRAW && drawingManager->placedPoints() > 0) drawingManager->abandonShape();
     currentMode = static_cast<DrawMode>(mode);
+    pickAiming = false;
+    constraint_view::deleting = currentMode == DELETE_CONSTRAINT;
     if (box && clearSelections) box->clearAllSelections();
     intersectionShape1 = nullptr;
     intersectionShape2 = nullptr;
@@ -855,7 +965,7 @@ int GLESRenderer::hitTestDimensionAt(float screenX, float screenY) {
         if (ConstraintHitTester::isChamferOwnAngle(gc)) continue;
         // AYNI GEREKÇE: Kısıtlama Listesi'nden gizlenmiş bir ölçü de görünmüyor,
         // dolayısıyla sürüklenebilir/düzenlenebilir bir hedef OLMAMALI.
-        if (gc.hidden) continue;
+        if (constraint_view::isHidden(gc)) continue;
         // Kullanıcının GÖRDÜĞÜ yere bak: değer METNİNİN kutusu (içindeyse uzaklık 0).
         // Eskiden ölçü çizgisinin ORTASINA bakılıyordu; otomatik yerleşim etiketi
         // çizgiden uzaklaştırdığında ve küçük bir detayda iki ölçünün orta noktası iç
@@ -1582,15 +1692,22 @@ void GLESRenderer::render() {
 
     glUseProgram(this->shaderProgram);
     BasicShape::pixelsPerUnit() = unitsToPixels * zoomLevel;   // eğrilerin parça sayısı (bkz. curveSegments)
+    // Ölçü ve kısıt çizgileri: tam sayı piksel (kaydırınca kalınlık titremesin), şekil çizgisinin ~1/3'ü.
+    Text7SegmentRenderer::strokeWidth() = BasicShape::pixelsPerUnit() > 0.0f
+        ? std::max(2.0f, std::round(0.37f * unitsToPixels)) / BasicShape::pixelsPerUnit() : 0.0f;
 
     glUniform1f(glGetUniformLocation(shaderProgram, "uZoomLevel"), zoomLevel);
     glUniform1f(glGetUniformLocation(shaderProgram, "uThickness"), globalThickness);
     glUniform1f(glGetUniformLocation(shaderProgram, "uUnitsToPixels"), unitsToPixels);
+    glUniform2f(glGetUniformLocation(shaderProgram, "uViewport"), screenWidth, screenHeight);
     glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"),
                        1, GL_FALSE, glm::value_ptr(projectionMatrix));
     glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"),
                        1, GL_FALSE, glm::value_ptr(viewMatrix));
 
+    const canvas_theme::Rgb& bg = canvas_theme::background();
+    glUniform1f(glGetUniformLocation(shaderProgram, "uMaxLuminance"), canvas_theme::maxLuminance(canvas_theme::kInkContrast));
+    glClearColor(bg.r, bg.g, bg.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1634,6 +1751,21 @@ void GLESRenderer::render() {
 
     // 5. Kutu Seçimi önizlemesi (varsa)
     drawBoxSelectPreview();
+
+    // 6. Parmak modu: artı ve kaldırınca seçilecek şey (her karede yeniden bulunur, saklanan işaretçi yok)
+    if (pickAiming) drawPickAim();
+}
+
+void GLESRenderer::drawPickAim() {
+    float x0, y0, x1, y1;
+    screenToWorld(0.0f, 0.0f, x0, y0);
+    screenToWorld(screenWidth, screenHeight, x1, y1);
+    const float view[4] = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
+    AimRenderer::target(shaderProgram, box, ModeDispatcher::aimTarget(this, aimWorldX, aimWorldY), zoomLevel, view);
+    std::vector<float> v;
+    if (currentMode == ARRAY && arrayFirstShape) AimRenderer::line(v, arrayFirstX, arrayFirstY, aimWorldX, aimWorldY);   // adım vektörü
+    AimRenderer::cross(v, aimWorldX, aimWorldY, zoomLevel);
+    AimRenderer::draw(shaderProgram, v);
 }
 
 bool GLESRenderer::constraintDimensionSegment(const GeometricConstraint& gc,

@@ -4,6 +4,7 @@
 #include <GLES3/gl3.h>
 #include <vector>
 #include <utility>
+#include <glm/glm.hpp>
 #include "../../snap/SnapManager.h"
 #include "../../ShapeBox.h"
 
@@ -31,7 +32,14 @@ public:
     // bekleniyor). Yarıdayken yeni iniş önceki jestlerin snap hedeflerini SİLMEZ (yay merkezinin Çakışık'ı kayboluyordu).
     virtual bool continuesGesture() const { return false; }
     // Jestler arasında taşınan yarım şekil durumu var mı (oturum kaydı döndürmesi: GLESRenderer::isIdleForRecording).
-    virtual bool holdsState() const { return hasPendingCreate() || continuesGesture(); }
+    virtual bool holdsState() const { return hasPendingCreate() || continuesGesture() || placedPoints() > 0; }
+
+    // ── Parmak modu (DrawingManager::aim): noktalar tek tek konur, aralarında parmak kalkar ──
+    // Yarım şeklin konmuş nokta sayısı ve sonuncusunun yeri (çoklu çizgide son uç).
+    virtual int placedPoints() const { return 0; }
+    virtual glm::dvec2 lastPlaced() const { return {0.0, 0.0}; }
+    // Nişan baştan alınıyor / yarıda bırakıldı: önizleme son konan noktaya toplanır, konan noktalar KALIR.
+    virtual void restartStep() {}
 
     // Sahnedeki şekiller toptan yeniden kuruldu (Geri Al/İleri Al, Seçileni Sil,
     // Temizle, dosya açma): aracın tuttuğu Shape* işaretçileri artık SİLİNMİŞ

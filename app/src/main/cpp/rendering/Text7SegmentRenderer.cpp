@@ -1,6 +1,8 @@
 #include "Text7SegmentRenderer.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 static const bool kDigitSegments[10][7] = {
     {1,1,1,1,1,1,0}, // 0
@@ -17,12 +19,33 @@ static const bool kDigitSegments[10][7] = {
 
 void Text7SegmentRenderer::drawTempLines(const float* verts, int vertCount, int floatsPerVertex) {
     if (vertCount <= 0) return;
+    const float hw = 0.5f * strokeWidth();
+    std::vector<float> quads;
+    quads.reserve((size_t)(vertCount / 2) * 6 * floatsPerVertex);
+    for (int i = 0; i + 1 < vertCount; i += 2) {
+        const float* a = verts + i * floatsPerVertex;
+        const float* b = a + floatsPerVertex;
+        float dx = b[0] - a[0], dy = b[1] - a[1];
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len > 0.0f) { dx *= hw / len; dy *= hw / len; } else { dx = hw; dy = 0.0f; }
+        // Uçlar yarım kalınlık uzar: rakam segmentleri köşede boşluksuz birleşir.
+        auto corner = [&](const float* p, float along, float side) {
+            const size_t at = quads.size();
+            quads.insert(quads.end(), p, p + floatsPerVertex);
+            quads[at]     += along * dx - side * dy;
+            quads[at + 1] += along * dy + side * dx;
+        };
+        corner(a, -1, -1); corner(b, 1, -1); corner(b, 1, 1);
+        corner(a, -1, -1); corner(b, 1, 1);  corner(a, -1, 1);
+    }
+    const int quadVerts = (int)(quads.size() / floatsPerVertex);
+
     GLuint tmpVAO = 0, tmpVBO = 0;
     glGenVertexArrays(1, &tmpVAO);
     glGenBuffers(1, &tmpVBO);
     glBindVertexArray(tmpVAO);
     glBindBuffer(GL_ARRAY_BUFFER, tmpVBO);
-    glBufferData(GL_ARRAY_BUFFER, vertCount * floatsPerVertex * sizeof(float), verts, GL_STREAM_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, quads.size() * sizeof(float), quads.data(), GL_STREAM_DRAW);
 
     int stride = floatsPerVertex * sizeof(float);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
@@ -32,7 +55,7 @@ void Text7SegmentRenderer::drawTempLines(const float* verts, int vertCount, int 
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
     glEnableVertexAttribArray(2);
 
-    glDrawArrays(GL_LINES, 0, vertCount);
+    glDrawArrays(GL_TRIANGLES, 0, quadVerts);
 
     glBindVertexArray(0);
     glDeleteVertexArrays(1, &tmpVAO);

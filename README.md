@@ -28,6 +28,9 @@ accuracy is 0.001 mm. Nothing is rounded on the way to the DXF file.
   <img src="docs/screenshots/view-card.png" width="160" alt="View card: ruler, grid, snap, ortho and construction line toggles">
   <img src="docs/screenshots/polar-array-flange.png" width="160" alt="Flange with a 7-hole polar pattern">
   <img src="docs/screenshots/spur-gear.png" width="160" alt="Spur gear profile">
+  <img src="docs/screenshots/hold-menu.png" width="160" alt="Press-and-hold menu: undo, redo and select">
+  <img src="docs/screenshots/grid-move-delete.png" width="160" alt="Grid on, a selected circle with its move arrows and trash can">
+  <img src="docs/screenshots/settings-backgrounds.png" width="160" alt="Settings: twelve drawing background colors">
 </p>
 
 Left to right: a fully constrained part (green = fully constrained), the

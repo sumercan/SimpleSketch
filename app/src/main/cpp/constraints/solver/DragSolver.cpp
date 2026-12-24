@@ -609,6 +609,94 @@ struct FrameRec {
 #define FL(...) do { } while (0)
 #endif
 
+// DÖNMENİN KISALTMASI GERİ VERİLİR (2026-12-23, kullanıcı telefonda: Paralel iki çizgiden üsttekini ucundan birkaç tur çevirince
+// alttaki noktaya indi). Paralel / Açı yalnız DOĞRULTUYU belirler; "yerinde kal" amacının en yakın çözümü serbest ucu yeni
+// doğrultuya İZDÜŞÜRÜR: boy her karede cos(dönüş) ile çarpılır ve birikir (10°'lik karelerle tur başına ×0.59, hıza bağlı).
+// Ucun doğrultu boyunca yeri hiçbir kısıta girmiyorsa boy = kare başı boy + öbür ucun doğrultu boyunca hareketi yapılır
+// (yön olarak iki doğrultunun ortası: kare geri oynatılınca tam geri döner). Dönmeyen çizgiye dokunulmaz; sert satırlar değişmez.
+//
+// Uç serbest: ona bağlı kısıt yok ve çakıştığı şekiller yalnız kısıtsız çizgi / noktalar (köşe birlikte kayar).
+void restoreRotationLoss(ShapeBox* box, ConstraintSystem& sys, Shape* moved) {
+    std::set<Shape*> constrained;
+    std::set<std::pair<Shape*, ShapeType>> heldGrips;
+    std::set<Shape*> sized;
+    std::map<Shape*, Line*> parallelTo;
+    std::set<Shape*> directed;
+    for (const auto& gc : box->geometricConstraints) {
+        for (Shape* q : {gc.shape, gc.shapeB, gc.axisShape}) if (q) constrained.insert(q);
+        switch (gc.type) {
+            case GC_PARALLEL:
+                parallelTo[gc.shape] = dynamic_cast<Line*>(gc.shapeB); parallelTo[gc.shapeB] = dynamic_cast<Line*>(gc.shape);
+                directed.insert(gc.shape); directed.insert(gc.shapeB); break;
+            case GC_ANGLE:
+                directed.insert(gc.shape); if (gc.shapeB) directed.insert(gc.shapeB); break;
+            case GC_HORIZONTAL: case GC_VERTICAL: case GC_TANGENT: break;       // sonsuz doğru
+            case GC_LENGTH: case GC_EQUAL_LENGTH:
+                sized.insert(gc.shape); if (gc.shapeB) sized.insert(gc.shapeB); break;
+            default:                                                            // uca bağlı türler; grip'siz taraf = sonsuz doğru
+                heldGrips.insert({gc.shape, gc.gripA}); if (gc.shapeB) heldGrips.insert({gc.shapeB, gc.gripB});
+        }
+    }
+    if (directed.empty()) return;
+    auto channel = [&](Shape* s, int c) { auto it = sys.indexOf.find({s, c}); return it == sys.indexOf.end() ? -1 : (int)it->second; };
+    // Uçla birlikte kayacak x kanalları (y = +1); boş: uç serbest değil.
+    auto freeEnd = [&](Line* l, ShapeType end) {
+        std::vector<std::pair<Shape*, int>> out;
+        if (heldGrips.count({l, end})) return out;
+        const int g = box->findGroupFor(l, end);
+        if (g < 0) { out.push_back({l, end == START_POINT ? 0 : 2}); }
+        else {
+            const auto& grp = box->coincidentGroups[g];
+            if (grp.pin != CMC_GRIP) return out;
+            for (const auto& m : grp.members) {
+                const bool line = dynamic_cast<Line*>(m.first), point = dynamic_cast<Point*>(m.first);
+                if (m.first != l && (m.first == moved || constrained.count(m.first) || !(line || point))) return std::vector<std::pair<Shape*, int>>();
+                out.push_back({m.first, line && m.second == END_POINT ? 2 : 0});
+            }
+        }
+        for (const auto& m : out)
+            if (channel(m.first, m.second) < 0 || channel(m.first, m.second + 1) < 0) return std::vector<std::pair<Shape*, int>>();
+        return out;
+    };
+    for (Shape* s : directed) {
+        auto* l = dynamic_cast<Line*>(s);
+        if (!l || s == moved || sized.count(s)) continue;
+        int j[4]; bool all = true;
+        for (int c = 0; c < 4; ++c) all = (j[c] = channel(s, c)) >= 0 && all;
+        if (!all) continue;
+        double p[4], q[4];
+        for (int c = 0; c < 4; ++c) { p[c] = sys.x0[j[c]]; q[c] = sys.x[j[c]]; }
+        const double L0 = std::hypot(p[2] - p[0], p[3] - p[1]), L1 = std::hypot(q[2] - q[0], q[3] - q[1]);
+        if (L0 < 1e-9 || L1 < 1e-9) continue;
+        const double ux = (p[2] - p[0]) / L0, uy = (p[3] - p[1]) / L0;
+        double vx = (q[2] - q[0]) / L1, vy = (q[3] - q[1]) / L1;
+        auto par = parallelTo.find(s);      // boy çok kısaldıysa kendi doğrultusu gürültülü: eşininki tam
+        if (par != parallelTo.end() && par->second) {
+            double r[4]; for (int c = 0; c < 4; ++c) r[c] = ConstraintSolver::readChannel(par->second, c, sys, sys.x);
+            const double Lp = std::hypot(r[2] - r[0], r[3] - r[1]);
+            if (Lp > 1e-9) {
+                const double sg = (r[2] - r[0]) * vx + (r[3] - r[1]) * vy < 0.0 ? -1.0 : 1.0;
+                vx = sg * (r[2] - r[0]) / Lp; vy = sg * (r[3] - r[1]) / Lp;
+            }
+        }
+        const double cosT = ux * vx + uy * vy;
+        if (std::fabs(ux * vy - uy * vx) < 1e-12 || cosT < 0.0) continue;
+        const auto fs = freeEnd(l, START_POINT), fe = freeEnd(l, END_POINT);
+        double px, py, a, b;                // yeni uçlar: (px, py) + a·v ve + b·v
+        if (!fs.empty() && !fe.empty()) { px = 0.5 * (q[0] + q[2]); py = 0.5 * (q[1] + q[3]); a = -0.5 * L0; b = 0.5 * L0; }
+        else if (!fs.empty() || !fe.empty()) {
+            const int o = fe.empty() ? 2 : 0;       // yeri belirli uç
+            const double m = std::hypot(ux + vx, uy + vy), mx = (ux + vx) / m, my = (uy + vy) / m;
+            const double shift = (q[o] - p[o]) * mx + (q[o + 1] - p[o + 1]) * my;
+            const double L = fe.empty() ? L0 + shift : L0 - shift;
+            if (L <= 0.0) continue;
+            px = q[o]; py = q[o + 1]; a = fe.empty() ? -L : 0.0; b = fe.empty() ? 0.0 : L;
+        } else continue;
+        for (const auto& m : fs) { sys.x[channel(m.first, m.second)] = px + a * vx; sys.x[channel(m.first, m.second + 1)] = py + a * vy; }
+        for (const auto& m : fe) { sys.x[channel(m.first, m.second)] = px + b * vx; sys.x[channel(m.first, m.second + 1)] = py + b * vy; }
+    }
+}
+
 }  // namespace
 
 DragSolver::Result DragSolver::solveFrame(ShapeBox* box, Shape* moved, ShapeType part,
@@ -730,6 +818,7 @@ DragSolver::Result DragSolver::solveFrame(ShapeBox* box, Shape* moved, ShapeType
         }
     }
     auto accept = [&](ConstraintSystem& sys, const PhaseOut& po) {
+        restoreRotationLoss(box, sys, moved);
         st.worstHardResidual = std::max(st.worstHardResidual, po.hardMax);
         if (po.hardMax > 1e-7) st.framesAbove1e7++;
         {   // dal hafızası: kanal başına {çapa r, son değer c}. Çapa, değerin en çok 2D gerisinde İZLER (D gerisine

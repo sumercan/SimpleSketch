@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <!-- İçinde A yazan göz: tamamlananlar kendiliğinden gizlenir -->
+  <path android:strokeColor="@android:color/white" android:strokeWidth="1.8" android:strokeLineJoin="round"
+      android:pathData="M2,12c1.6,-3.9 5.4,-6.6 10,-6.6s8.4,2.7 10,6.6c-1.6,3.9 -5.4,6.6 -10,6.6S3.6,15.9 2,12z"/>
+  <path android:strokeColor="@android:color/white" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+      android:pathData="M9.2,15.4L12,8.6l2.8,6.8M10.2,13.2h3.6"/>
+</vector>

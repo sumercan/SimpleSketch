@@ -23,6 +23,9 @@ public:
     void drawPreview(GLuint shaderProgram, ShapeBox* box) override;
     void resetPreview() override;
     bool hasPendingCreate() const override { return pendingCreate; }
+    int placedPoints() const override { return isDrawing ? 1 : 0; }
+    glm::dvec2 lastPlaced() const override { return startWorldPos; }
+    void restartStep() override { currentWorldPos = startWorldPos; }
 
 private:
     Basic_Ellipse* previewEllipse = nullptr;

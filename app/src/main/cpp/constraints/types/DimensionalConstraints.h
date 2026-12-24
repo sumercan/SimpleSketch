@@ -27,9 +27,12 @@ public:
     // Varılamazsa geometri ve kısıtlar geri döner, `failure` (süre dolduysa süre mesajı) bildirilir.
     // maxStep > 0: adım büyüklüğü bu değeri (ölçü biriminde) AŞMAZ — mekanizmada büyük adım Newton'u başka bir DALA
     // atlatabilir (süreklilik kaybı); küçük adımlar sürüklemeyi taklit eder ve sürekli dalı izler.
+    // outLimit (Yarıçap, 2026-12-21): verilirse varılamayan yönde SINIR aranır — son adımlar kLimitStep'e kadar inceltilir ve
+    // ulaşılabilen son değer yazılır. Değer iki yönde de oynamıyorsa (başka kısıtlar kilitliyor) yazılmaz. Süre dolduysa
+    // (outTimedOut) varılan değer yazılır; o KESİN sınır değildir.
     static bool stepToValue(ShapeBox* box, Shape* a, Shape* b, double from, double to,
                             const std::string& failure, const std::function<bool(double)>& add,
-                            bool* outTimedOut = nullptr, double maxStep = 0.0);
+                            bool* outTimedOut = nullptr, double maxStep = 0.0, double* outLimit = nullptr);
 
     // Reddedilmiş bir ölçü düzenlemesinin İKİNCİ denemesi: alt-graftaki pahlar köşe açısını
     // kilitlemesin, KESME MESAFESİNİ korusun (kullanıcı kararı 2026-11-12). `attempt` düzenlemeyi

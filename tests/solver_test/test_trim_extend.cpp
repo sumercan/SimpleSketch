@@ -1,5 +1,6 @@
 // test_trim_extend.cpp — konu dosyası (tools/split_tests.py ile main.cpp'den çıkarıldı, 2026-11-19; testler AYNEN).
 // Yeni test: işlevi buraya ekle + register_trim_extend() içine RUN(test_adi); yaz.
+#include <random>
 #include "test_common.h"
 
 
@@ -92,6 +93,32 @@ static void test_trim_line_splits_in_middle() {
 }
 
 // Uçtaki bir aralık kırpılınca çizgi sadece KISALMALI (bölünmemeli).
+// 2026-12-23, kullanıcı telefonda buldu: köşegenin çıkıntısını, dikey çizginin UCUNUN değdiği noktaya kadar kırpmak
+// istedi; bir sonraki kesişime kadar gitti. Çözülmüş uç, doğrunun yuvarlama kadar (≤ 1e-9) berisinde kalabiliyor.
+static void test_trim_stops_at_touching_end() {
+    printf("test_trim_stops_at_touching_end\n");
+    int bad = 0, n = 0;
+    std::mt19937 rng(11); std::uniform_real_distribution<double> u(-1, 1);
+    for (int k = 0; k < 200; ++k) {
+        ShapeBox box;
+        Line* d = box.create_line(-70 + 5 * u(rng), 65 + 5 * u(rng), 53, -65, 3, 1, 1, 1);
+        Line* v = box.create_line(30, 40, 30, -41 + 3 * u(rng), 3, 1, 1, 1);
+        Line* h = box.create_line(-46, 40, 30, 40, 3, 1, 1, 1);
+        box.addCoincident(h, END_POINT, v, START_POINT);
+        box.addPointOnShape(h, START_POINT, d); box.addPointOnShape(v, END_POINT, d);
+        if (k % 2) { box.addVertical(v); box.addHorizontal(h); }
+        const double cx = v->y2 < v->y1 ? v->x2 : v->x1, cy = std::min(v->y1, v->y2);
+        const double tx = 0.5 * (cx + d->x2), ty = 0.5 * (cy + d->y2), sx = d->x1, sy = d->y1;
+        ++n;
+        if (!box.trimAt(d, tx, ty)) { ++bad; continue; }
+        bool ok = false;
+        for (Shape* s : box.shapes) if (auto* l = dynamic_cast<Line*>(s); l && l != v && l != h)
+            ok = ok || (std::hypot(l->x1 - sx, l->y1 - sy) < 1e-6 && std::hypot(l->x2 - v->x2, l->y2 - v->y2) < 1e-6);
+        if (!ok) ++bad;
+    }
+    check(bad == 0, "Kırpma değen uçta durur (" + std::to_string(n) + " denemede " + std::to_string(bad) + " hata)");
+}
+
 static void test_trim_line_shortens_at_end() {
     printf("test_trim_line_shortens_at_end\n");
     ShapeBox box;
@@ -1522,6 +1549,7 @@ void register_trim_extend() {
     RUN(test_slot_trim_produces_two_lines_and_two_arcs);
     RUN(test_trim_line_splits_in_middle);
     RUN(test_trim_line_shortens_at_end);
+    RUN(test_trim_stops_at_touching_end);
     RUN(test_trim_ring_becomes_arc);
     RUN(test_trim_split_circle_keeps_single_center_dimension);
     RUN(test_extend_trim_slanted_bar);

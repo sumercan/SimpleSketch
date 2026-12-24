@@ -1,4 +1,5 @@
 #include <vector>
+#include "../constraints/ConstraintVisibility.h"
 #include "ConstraintRenderer.h"
 #include <cstdio>
 #include "../editing/CornerArtifacts.h"
@@ -35,7 +36,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
 
     // ── Coincident: kırmızı kare ────────────────────────────────────────────
     for (const auto& g : box->coincidentGroups) {
-        if (g.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(g)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (groupRefersToHidden(g)) continue;   // gizli yardımcı geometriye ait
         if (g.members.empty()) continue;
         double mxd, myd;
@@ -45,7 +46,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
 
     // ── Geometrik: turuncu bracket ikonu ─────────────────────────────────────
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_HORIZONTAL && gc.type != GC_VERTICAL) continue;
         float cx, cy;
@@ -104,7 +105,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
         Text7SegmentRenderer::drawTempLines(verts2, 4, 8);
     };
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_EQUAL_RADIUS) continue;
         for (int side = 0; side < 2; ++side) {
@@ -131,7 +132,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
         Text7SegmentRenderer::drawTempLines(verts5, 4, 8);
     };
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_CONCENTRIC) continue;
         for (int side = 0; side < 2; ++side) {
@@ -142,7 +143,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
     }
 
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_PARALLEL && gc.type != GC_EQUAL_LENGTH) continue;
         for (int side = 0; side < 2; ++side) {
@@ -156,7 +157,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
 
     // ── Teğet: camgöbeği X işareti ──────────────────────────────────────────
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_TANGENT) continue;
         float tx, ty;
@@ -166,7 +167,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
 
     // ── Nokta şekil üzerinde: yeşil küçük eşkenar dörtgen ──────────────────
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_POINT_ON_SHAPE) continue;
         float px, py;
@@ -177,7 +178,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
     // ── Sabit Nokta: kırmızı kare (Coincident'in kırmızı karesiyle AYNI şekil,
     // "buraya kilitli" anlamı farklı bir renkle ayrışsın diye kırmızı) ──────────
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_FIXED_POINT) continue;
         float px, py;
@@ -204,7 +205,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
     // Şekil bilerek ötekilerden ayrı: kare (Coincident/Sabit Nokta), eşkenar dörtgen
     // (Nokta-Üzerinde), X (Teğet), + (Eş Merkezli) zaten kullanımda.
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         if (gc.type != GC_SYMMETRIC) continue;
         for (int side = 0; side < 2; ++side) {
@@ -277,7 +278,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
     };
 
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         float x1, y1, x2, y2;
         if (!ConstraintHitTester::constraintDimensionSegment(gc, zoomLevel, x1, y1, x2, y2)) continue;
@@ -366,7 +367,7 @@ void ConstraintRenderer::drawConstraints(ShapeBox* box, float zoomLevel, GLuint 
         Text7SegmentRenderer::drawNumber(displayValue, lx, ly, charW, charH, anr, ang_, anb);
     };
     for (const auto& gc : box->geometricConstraints) {
-        if (gc.hidden) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
+        if (constraint_view::isHidden(gc)) continue;   // Kısıtlama Listesi panelinden gizlendi (yalnızca GÖRSEL)
         if (refersToHidden(gc)) continue;   // gizli yardımcı geometriye ait
         // Pahın KENDİ açı kısıtı AYRI bir ölçü olarak gösterilmez: pahın tek etiketi
         // yukarıdaki "a x φ°"dir, açı zaten onun sağ yarısıdır. Ayrıca çizilseydi

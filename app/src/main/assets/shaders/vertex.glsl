@@ -19,8 +19,12 @@ uniform int uIsSelected; // Seçim durumu
 uniform int uIsConstrained; // Şekil tam kısıtlı mı (FreeCAD'deki gibi yeşil)
 uniform int uIsConstruction; // Yardımcı (construction) geometri mi (FreeCAD'deki gibi mavi)
 uniform int uIsDerivedPoint; // Türetilmiş kesişim noktası mı (içi BOŞ halka çizilir)
+uniform vec2 uViewport; // Piksel; nokta merkezini fragment shader'a taşımak için
+uniform float uMaxLuminance; // Açık zeminde rengin en büyük parlaklığı; 1 = koyu zemin, renge dokunma (CanvasTheme.h)
 
 out vec3 vColor; // Fragment shader'a göndermek için
+flat out vec2 vPointCenter; // Noktanın merkezi (piksel)
+flat out float vPointSize;
 
 void main() {
     vec3 position = aPos;
@@ -32,6 +36,8 @@ void main() {
 
     gl_Position = projection * view * vec4(position, 1.0);
 
+    vPointCenter = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uViewport;
+    vPointSize = 1.0;
     if (isPoint == 1) {
         // NOKTA BOYUTU HESABI:
         // uThickness (Dünya birimi) * unitsToPixels (Birim başı piksel)
@@ -43,6 +49,7 @@ void main() {
         // genişlik); 1.45 katı olmadan delik alpha yumuşatmasında kayboluyor.
         float derivedScale = (uIsDerivedPoint == 1) ? 1.45 : 1.0;
         gl_PointSize = uThickness * uUnitsToPixels * 1.75 * derivedScale;
+        vPointSize = gl_PointSize;
     }
 
     if (uIsSelected == 1) {
@@ -65,5 +72,15 @@ void main() {
         vColor = vec3(0.0, 0.6, 0.0); // Tam kısıtlıysa Yeşil (FreeCAD)
     } else {
         vColor = aColor; // Değilse orijinal Vertex rengi
+    }
+
+    if (uMaxLuminance < 1.0) {
+        // Açık zemin: gri/beyaz ters çevrilir (serbest çizgi koyu gri, orijin siyah), fazla parlak renk
+        // tonu korunarak koyulaştırılır (sarı ölçü → koyu sarı). Anlamlar aynı kalır.
+        float hi = max(vColor.r, max(vColor.g, vColor.b));
+        float lo = min(vColor.r, min(vColor.g, vColor.b));
+        if (hi - lo < 0.02) vColor = vec3(1.0) - vColor;
+        float lum = dot(pow(vColor, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
+        if (lum > uMaxLuminance) vColor *= pow(uMaxLuminance / lum, 1.0 / 2.2);
     }
 }

@@ -45,6 +45,8 @@ public:
     // İkinci bir parmak indiğinde (pinch-zoom başlangıcı) yarım kalmış tek-parmak
     // taşıma/kaydırma jestini iptal eder — sonraki (o parmağa ait) POINTER_UP/UP
     // olayı bunu yanlışlıkla "bırakma" sanıp yanlış konuma taşımasın diye.
+    void beginSelectedDrag(const SelectionResult& sel, float worldX, float worldY, float zoomLevel);
+
     void cancel();
 
     double dragOffsetX = 0, dragOffsetY = 0;
@@ -62,6 +64,7 @@ public:
     float  pickCycleX = 0, pickCycleY = 0;
     Shape* pickCycleShape = nullptr;
     ShapeType pickCyclePart = ShapeType::NONE;
+    bool   fromHandle = false;     // TAŞI tutamağından: dokunuş üst üste uçlarda sıradakine geçmez
     bool   downSticky = false, downMoved = false;
     float  downX = 0, downY = 0, downTol = 0;
 
@@ -90,8 +93,10 @@ public:
     const float MAX_ZOOM = 50.0f;
 
     bool panning() const { return isPanning; }
+    bool draggingMany() const { return multiDragActive; }
 
 private:
+    void beginDrag(float worldX, float worldY, const std::vector<Shape*>& selectedBefore);
     ShapeBox* box;
     bool isPanning = false;
     glm::vec2 lastTouchPos;

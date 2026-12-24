@@ -327,7 +327,7 @@ static double hitDistance(ShapeBox* box, const SelectionResult& c, double wx, do
     }
 }
 
-SelectionResult ShapeRepository::findShapeAt(ShapeBox* box, float worldX, float worldY, float tolerance) {
+SelectionResult ShapeRepository::shapeAt(ShapeBox* box, float worldX, float worldY, float tolerance) {
     SelectionResult best;
     if (!box) return best;
 
@@ -387,6 +387,11 @@ SelectionResult ShapeRepository::findShapeAt(ShapeBox* box, float worldX, float 
         if (take) { bestRank = rank; bestDist = dist; best = c; bestGx = gx; bestGy = gy; bestGrip = grip; bestPinned = pinned; bestBound = bound; }
     }
 
+    return best;
+}
+
+SelectionResult ShapeRepository::findShapeAt(ShapeBox* box, float worldX, float worldY, float tolerance) {
+    const SelectionResult best = shapeAt(box, worldX, worldY, tolerance);
     // Seçimi değiştiren TEK YER burasıdır. `Basic_*::hitTest` eskiden isabet edince
     // `isSelected`'ı KENDİSİ toggle ediyordu — yani bir SORGU sessizce durum
     // değiştiriyordu. Bunun bedeli ölçüldü (2026-08-29): sürüklenen şekil seçili
@@ -731,6 +736,27 @@ void ShapeRepository::selectInBox(ShapeBox* box, float minX, float minY, float m
 // seçiminde uç noktalarının turuncu olmadığını fark edip bildirdi.
 // (Kutu Seçimi ve Kısıtlama Listesi paneli ORTAK kullanıyor — panelde bir satıra
 // dokunmak o kısıtlamanın referans verdiği şekilleri seçili yapıyor.)
+SelectedPart ShapeRepository::selectedPart(ShapeBox* box) {
+    SelectedPart out;
+    if (!box) return out;
+    Shape* only = nullptr;
+    for (auto* s : box->shapes) if (s->isSelected()) { ++out.count; only = s; }
+    if (out.count == 0) return out;
+    std::vector<BasicShape*> points, bodies;
+    only->getSubShapes(points, bodies);
+    BasicShape* picked = nullptr; int n = 0;
+    for (auto* p : points) if (p && p->isSelected) { picked = p; ++n; }
+    bool body = false;
+    for (auto* b : bodies) if (b && b->isSelected) body = true;
+    out.sel.bShape = bodies.empty() ? points.front() : bodies.front();
+    out.sel.part = out.sel.bShape->shape_type;
+    if (out.count > 1) return out;
+    out.derived = isDerivedIntersectionPoint(box, only);
+    if (!bodies.empty() && !body && n == 1) { out.grip = true; out.sel.bShape = picked; out.sel.part = picked->shape_type; }
+    else if (dynamic_cast<Ring*>(only)) { out.sel.bShape = points.front(); out.sel.part = CENTER_POINT_RING; }  // gövdeden çekmek yarıçapı değiştirirdi
+    return out;
+}
+
 void ShapeRepository::selectWholeShape(Shape* s) {
     if (!s) return;
     if (auto* line = dynamic_cast<Line*>(s)) {

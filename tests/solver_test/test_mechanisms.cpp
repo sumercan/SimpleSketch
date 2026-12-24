@@ -283,13 +283,18 @@ static void test_planetary_gear_orbit_drag() {
         return n;
     };
     // İmkânsız yarıçap (güneş çemberden büyük / eşit): planet sıfıra inerdi → ret, hiçbir şey oynamaz.
+    const int savedBudget = DimensionalConstraints::continuationBudgetMs;
+    DimensionalConstraints::continuationBudgetMs = 600000;   // sınır mesajı makinenin hızına bağlı kalmasın (ASan)
     for (double bad : {40.0, 60.0}) {
         const double px = planet->x, py = planet->y, sr = sun->radius;
-        check(!box.addRadius(sun, bad) && !box.consumeConstraintWarning().empty(), "Çemberi aşan güneş yarıçapı mesajla reddedilir");
+        const bool refused = !box.addRadius(sun, bad);
+        const std::string w = box.consumeConstraintWarning();
+        check(refused && w.find("en çok 39.9") != std::string::npos, "Çemberi aşan güneş yarıçapı mesajla reddedilir, '" + w + "'");
         check(sun->radius == sr && planet->x == px && planet->y == py && deviation(20, 40, planet, arm) < 1e-7, "Ret geometriyi değiştirmez");
     }
     check(!box.addRadius(ring, 15.0) && !box.consumeConstraintWarning().empty() && deviation(20, 40, planet, arm) < 1e-7,
           "Güneşten küçük çember yarıçapı reddedilir");
+    DimensionalConstraints::continuationBudgetMs = savedBudget;
     check(box.addAngle(arm, nullptr, CMC_AXIS_X, 30.0), "Kol X eksenine 30°");
     verify(20, 40, 30, "30°: tam kısıtlı, kuramla");
     check(box.addAngleFromUser(arm, nullptr, CMC_AXIS_X, 150.0), "30° → 150°");
@@ -1644,7 +1649,8 @@ static void test_roller_follower_cam_drag() {
         bool green = true; for (Shape* sh : box.shapes) green = green && sh->isFullyConstrained;
         const double yTh = 10 * std::sin(30 / R2D) + std::sqrt(25.0 * 25.0 - 100 * std::cos(30 / R2D) * std::cos(30 / R2D));
         printf("  kol 30°: θ = %.9f°, makara y = %.9f (kuram %.9f), hepsi yeşil %d\n", th(m), m.M->y, yTh, (int)green);
-        check(std::fabs(th(m) - 30) < 1e-9 && std::fabs(m.M->y - yTh) < 1e-9 && green, "Kol 30°: kuramla, hepsi tam kısıtlı");
+        // 1e-8° = 10 birimlik kolda 1.7e-9; çözücünün durduğu artık (1e-10 mertebesi) başlangıç pozuna göre 2e-9° bırakabiliyor.
+        check(std::fabs(th(m) - 30) < 1e-8 && std::fabs(m.M->y - yTh) < 1e-9 && green, "Kol 30°: kuramla, hepsi tam kısıtlı");
         const auto snap0 = sketchSnapshot(box);
         DeviceDrag d = deviceDragBegin(box, m.T, BODY_LINE, 0.0f, (float)(m.M->y + 10));
         for (int k = 1; k <= 10; ++k) deviceDragFrame(d, 0.0f, (float)(m.M->y + 10 + k));

@@ -1,5 +1,6 @@
 #include "AxisAndGridRenderer.h"
 #include "../snap/SnapManager.h"
+#include "../utils/CanvasTheme.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -72,6 +73,8 @@ void AxisAndGridRenderer::draw(GLuint shaderProgram, GLuint axisVAO, GLuint orig
     // Orijin noktası DOLU çizilsin: uniform program nesnesinde kalıcı olduğu için
     // bir önceki karenin son türetilmiş noktasından "halka" sızabilir.
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsDerivedPoint"), 0);
+    const GLint uMaxLum = glGetUniformLocation(shaderProgram, "uMaxLuminance");
+    glUniform1f(uMaxLum, canvas_theme::maxLuminance(canvas_theme::kAxisContrast));
     glBindVertexArray(axisVAO);
 
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsSelected"), axisXSelected ? 1 : 0);
@@ -79,6 +82,7 @@ void AxisAndGridRenderer::draw(GLuint shaderProgram, GLuint axisVAO, GLuint orig
 
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsSelected"), axisYSelected ? 1 : 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 4, 4); // Y ekseni
+    glUniform1f(uMaxLum, canvas_theme::maxLuminance(canvas_theme::kInkContrast));
     glUniform1f(uThickness, shapeThickness);     // orijin noktası ve şekiller kendi kalınlığında
 
     glBindVertexArray(0);
@@ -105,7 +109,7 @@ void AxisAndGridRenderer::drawGrid(GLuint shaderProgram, float camX, float camY,
     // sessizce atlanır).
     if ((right - left) / spacing > 1000.0f) return;
 
-    const float cr = 0.35f, cg = 0.4f, cb = 0.5f; // soluk mavi-gri, eksenlerden (kırmızı/yeşil) ayrışır
+    const auto [cr, cg, cb] = canvas_theme::grid();
     std::vector<float> verts;
 
     float startX = std::floor(left / spacing) * spacing;
@@ -142,7 +146,11 @@ void AxisAndGridRenderer::drawGrid(GLuint shaderProgram, float camX, float camY,
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsSelected"), 0);
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsConstrained"), 0);
     glUniform1i(glGetUniformLocation(shaderProgram, "uIsConstruction"), 0);
+    // Izgaranın rengi zemine göre zaten seçildi; koyulaştırma uygulanmaz.
+    const GLint uMaxLum = glGetUniformLocation(shaderProgram, "uMaxLuminance");
+    glUniform1f(uMaxLum, 1.0f);
     glDrawArrays(GL_LINES, 0, (GLsizei)(verts.size() / 8));
+    glUniform1f(uMaxLum, canvas_theme::maxLuminance(canvas_theme::kInkContrast));
 
     glBindVertexArray(0);
     glDeleteVertexArrays(1, &tmpVAO);

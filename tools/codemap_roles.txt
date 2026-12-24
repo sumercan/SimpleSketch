@@ -4,6 +4,7 @@ cpp/native-lib | JNI köprüsü (Kotlin ↔ C++): çizim, kısıt, diyalog, dosy
 cpp/core/GLES_Renderer | Kamera/GL döngüsü, handleTouch yönlendirmesi, mod yönetimi, ölçü/sabit-nokta/döndür-ölçekle diyalog köprüsü
 cpp/core/ModeDispatcher | Dokunma modu işleyicileri (kısıt, ölçü, düzenleme araçları) + processPendingUpdates
 cpp/core/SceneLock | Sahne kilidi (render / dokunma iş parçacığı eşgüdümü)
+cpp/constraints/ConstraintVisibility | Kısıt / ölçü simgesi görünür mü: oto gizle, hepsini gizle / göster, tek göz
 cpp/constraints/ConstraintList | Kısıtlama listesi paneli verisi
 cpp/constraints/ConstraintTypes | GeometricConstraintType / CoincidentMasterCategory enum'ları, GeometricConstraint, CoincidentGroup
 cpp/constraints/solver/ConstraintResiduals | ★ Kısıt DENKLEMLERİ (evalResiduals, readGripXY) — yeni kısıt tipi denklemi buraya
@@ -42,6 +43,7 @@ cpp/primitives/Line | Çizgi şekli
 cpp/primitives/Arc | Yay şekli
 cpp/primitives/Ring | Daire (halka) şekli (`radius` public, merkez getCenterX/Y)
 cpp/primitives/Ellipse | Elips şekli (eksen kilitleri; kısıt desteği yok)
+cpp/utils/CanvasTheme | Tuval zemini rengi, açık zeminde renk koyulaştırma sınırı (vertex.glsl uMaxLuminance), ızgara rengi
 cpp/rendering/AxisAndGridRenderer | X/Y eksenleri, orijin, ızgara
 cpp/rendering/ConstraintHitTester | Kısıt ikonu konumu + hit-test (TEK kaynak)
 cpp/rendering/ConstraintRenderer | Kısıt ikonları / ölçü çizimi
@@ -57,6 +59,8 @@ cpp/utils/DisplayFormat | Sayı gösterimi (ölçü biçimleri, niceRoundDown)
 cpp/utils/Geometry | Kesişim / geometri yardımcıları
 cpp/utils/Utils | Shader yükleme, GL hata denetimi
 java/com/ms/simplesketch/BugReport | Hata raporu: süreç başında çökme denetimi (session.alive + ApplicationExitInfo → session.prev.ssrec), ≡ → Hata Bildir (MARK + zip + FileProvider paylaşım); SimpleSketchApp
+java/com/ms/simplesketch/FingerAim | Parmak modu: artı parmağın üstünde, nokta kalkışta; uç sürüklerken yukarı süzülme
+java/com/ms/simplesketch/SelectionButtons | Seçilenin yanındaki taşı tutamağı ve çöp kutusu: yerleşim, sürükleme
 java/com/ms/simplesketch/IconHelp | Araç açıklamaları: uzun basma baloncuğu + üstteki ipucu satırı
 java/com/ms/simplesketch/Tutorial | Rehberlerin ortak altyapısı: görev kartı, ✓ geçişi, hedef halkası/parmak katmanı
 java/com/ms/simplesketch/GestureGuide | "Hareketler": animasyonlu hareket kartları (koddan çizilir)
@@ -66,8 +70,19 @@ java/com/ms/simplesketch/ProjectManager | Proje/dosya işlemleri (SAF, autoSave)
 java/com/ms/simplesketch/ProjectPickerActivity | Açılış ekranı (Yeni Çizim, kayıtlı projeler, taslak kartı)
 java/com/ms/simplesketch/ProjectStore | Proje deposu (liste, küçük resim, meta)
 java/com/ms/simplesketch/SketchDialogs | Tek diyalog / açılır menü stili (koyu blueprint, gece/gündüz bağımsız): builder, popupMenu, EditText/CheckBox/etiket renkleri, tehlikeli düğme
+java/com/ms/simplesketch/CanvasBackground | Çizim zemini paleti (12 renk) ve kayıtlı seçim
+java/com/ms/simplesketch/SettingsActivity | ☰ → Ayarlar ekranı (Görünüm: çizim zemini, cetvel, ızgara)
+java/com/ms/simplesketch/ViewSettings | Kalıcı cetvel / ızgara / çizim biçimi / kısıt görünümü ayarı; Ayarlar ekranı ve Görünüm kartı ortak kullanır
 java/com/ms/simplesketch/RulerView | Kenar cetveli (üst X, sol Y) + eksen adları X / Y (yalnız gösterge, görünüm native getRulerView)
 java/com/ms/simplesketch/ToolStrip | Kayan araç şeridi (≥56dp slotlar)
 java/com/ms/simplesketch/EditPopup | Boş tuvale basılı tutunca açılan menü: Geri Al, İleri Al, Seçileni Sil
 java/com/ms/simplesketch/FirstDrawingTutorial | "Deneyerek öğren" adımları: dikdörtgen + ölçü
+java/com/ms/simplesketch/Lessons | Araç alıştırmalarının içeriği: hazır sahne, dokunuş sırası, bitti koşulu (çizim, kısıtlamalar, ölçüler, düzenleme)
+java/com/ms/simplesketch/Practice | Öğrenme yolunun sırası (3 rehber + 35 ders), öğrenildi kaydı, sıradaki kart
+java/com/ms/simplesketch/WelcomeActivity | İlk açılış ekranı: bu sürümün yenilikleri + öğrenme yolu; açılış ekranındaki "Öğrenmeye devam et" kartının durumu
+java/com/ms/simplesketch/SelectTutorial | "Seç, taşı, sil" rehberi: basılı tutup Seç, taşıma okları, çöp kutusu, gizlenen kısıtlar
+java/com/ms/simplesketch/LessonTutorial | Tek aracın alıştırmasını çalıştırır (Tutorial alt sınıfı)
+java/com/ms/simplesketch/LessonsActivity | Bir grubun alıştırma listesi, öğrenildi işaretleri
 java/com/ms/simplesketch/ToolsTutorial | "Yardımcı araçlar" alıştırması: cetvel, ızgara, snap, ortho, basılı tutup geri alma ve silme
+cpp/core/AimTarget | Parmak modu: artının altındaki şey; araçların arama yollarını kullanır, sahneye dokunmaz
+cpp/rendering/AimRenderer | Artının ve kaldırınca seçilecek şeyin (sarı) çizimi

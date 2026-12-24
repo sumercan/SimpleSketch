@@ -103,97 +103,26 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
                 }
         }
         if (!downSticky) pickCycleValid = false;
-
-        dragOffsetX = 0;
-        dragOffsetY = 0;
-        multiDragActive = false;
-        dragBlocked = false;
-
-        // Sürükleme oturumunu ta BAŞINDAN tohumla: ConstraintSolver'daki rijit
-        // kaydırma hazırlığı (prepareDraggedGrip) bir kareden diğerine parmağın ne
-        // kadar kaydığını bilmek zorunda. Tohumlanmazsa İLK kare farkı hesaplayamaz
-        // ve o karede şekil bir miktar kısalır (ölçüldü: 65.3 → 61.9, sonraki kareler
-        // tamamen sabit). Burada tohumlayınca ilk kare de rijit olur.
-        box->dragTrackValid = false;
-        box->bodyDragPrevValid = false;   // yeni gövde sürüklemesi (bkz. ConstraintSolver.cpp, retranslateBodyDrag)
-        box->bodyDragGrabPreset = false;
-        if (activeSelection.bShape != nullptr) {
-            Shape* ds = activeSelection.bShape->parent;
-            box->beginBodyDragGrab(ds, activeSelection.part, worldX, worldY);   // tutulan nokta: başlangıç pozundan
-            double gx, gy;
-            if (box->getGripPosition(ds, activeSelection.part, gx, gy)) {
-                box->dragTrackShape = ds;
-                box->dragTrackPart  = activeSelection.part;
-                box->dragTrackX     = gx;
-                box->dragTrackY     = gy;
-                box->dragTrackValid = true;
-            }
+        // Şekilde ya YALNIZ dokunulan parça seçilidir ya da hiçbiri (2026-12-23). Kutuyla bütünü seçilen şekle dokununca gövde
+        // griye dönüyor ama uçları seçili kalıyordu: seçimden çıkarılmış görünen şekil çöp kutusuyla SİLİNİYORDU.
+        if (activeSelection.bShape && activeSelection.bShape->parent) {
+            const bool on = activeSelection.bShape->isSelected;
+            activeSelection.bShape->parent->clearSelection();
+            activeSelection.bShape->isSelected = on;
         }
 
-        // Dokunulan şekil BU DOKUNUŞTAN ÖNCE de seçiliyse VE o sırada ≥2 şekil seçiliyse:
-        // bu BİLİNÇLİ bir çoklu seçim taşımasıdır — tek-şekil solver yoluna hiç girilmez
-        // (aşağıdaki dragOffset hesapları da bu durumda kullanılmaz, translateSelectedBy
-        // kendi deltasını kullanır).
-        //
-        // KOŞUL "ÖNCE"YE BAKAR (2026-08-29). Eskiden findShapeAt'TEN SONRAKİ duruma
-        // bakılıyordu ve `hitTest`in toggle yan etkisi yüzünden mantık TERSİNE dönmüştü:
-        // seçili OLMAYAN bir şekle dokunmak onu seçili yapıp koşulu SAĞLIYOR, seçili
-        // olana dokunmak ise seçimi kaldırıp koşulu BOZUYORDU. Sonucu kullanıcı bildirdi
-        // (üç çizgili senaryo): bir çizgiyi sürükledikten sonra o çizgi SEÇİLİ KALIYOR,
-        // ardından İKİNCİ bir çizgiyi sürüklemek çoklu-taşımaya sapıyor ve
-        // `translateSelectedBy` İKİ ŞEKLİ BİRDEN, kısıtlamaları HİÇ ÇÖZMEDEN rijit
-        // ötelediği için eskiz bozuluyordu ("önce ikinciyi sonra üçüncüyü sürükledim,
-        // bozuluyor" / "üçüncüyü hareket ettirdiğimde ikinci de hareket ediyor").
-        //
-        // NOT: kısıtlamalı komşunun sürüklenen şekli TAKİP etmesi bu yolla DEĞİL,
-        // tek-şekil çözücü yoluyla olur (ölçüldü: iki daire merkezi arasında yatay
-        // mesafe 120 varken birini 100 birim çekmek ötekini 99.99 birim getiriyor).
-        // Yani buradaki daraltma o davranışı bozmaz, tam tersine sürüklemeyi onu
-        // sağlayan yola sokar.
-        Shape* touchedShape = activeSelection.bShape ? activeSelection.bShape->parent : nullptr;
-        bool touchedWasSelected =
-            touchedShape && std::find(selectedBefore.begin(), selectedBefore.end(),
-                                      touchedShape) != selectedBefore.end();
-        if (touchedWasSelected && selectedBefore.size() >= 2) {
-            multiDragActive = true;
-            multiDragLastPos = glm::vec2(worldX, worldY);
-            return;
-        }
-        // Tek-şekil sürüklemesi: BAŞKA şekillerin seçimi silinir. Sürükleme bittiğinde
-        // şekil seçili KALDIĞI için (hitTest toggle'ı), bu temizlik olmadan seçim
-        // dokunuştan dokunuşa SESSİZCE birikip yukarıdaki çoklu-taşıma dalını
-        // tetikliyordu.
-        if (touchedShape) box->clearSelectionsExcept(touchedShape);
-
-        // Türetilmiş (kesişim/teğetlik) noktalar SEÇİLEBİLİR ama SÜRÜKLENEMEZ.
-        // Kullanıcı bu noktalara ihtiyaç duyuyor (konumunu görmek, oraya çakışıklık
-        // vermek) — bu yüzden hit-test önceliğinde gövdelerin ÜSTÜNDELER ve dokununca
-        // seçiliyorlar. Ama konumları hesaplanmış bir SONUÇtur: sürüklenirlerse hiçbir
-        // kısıtlama onları tutmaz, serbestçe kayıp bayat kalırlar (2026-08-29'da
-        // kullanıcının "nokta ayrı bir şekilde sürükleniyor" dediği hata buydu).
-        dragBlocked = (touchedShape && box->isDerivedIntersectionPoint(touchedShape));
-
-        if (activeSelection.part == ShapeType::BODY_LINE) {
-            Line* line = static_cast<Line*>(activeSelection.bShape->parent);
-            dragOffsetX = line->x1 - worldX;
-            dragOffsetY = line->y1 - worldY;
-        } else if (activeSelection.part == ShapeType::BODY_ARC) {
-            Arc* arc = static_cast<Arc*>(activeSelection.bShape->parent);
-            dragOffsetX = arc->getCenterX() - worldX;
-            dragOffsetY = arc->getCenterY() - worldY;
-        } else if (activeSelection.part == ShapeType::CENTER_POINT_RING) {
-            Ring* ring = static_cast<Ring*>(activeSelection.bShape->parent);
-            dragOffsetX = ring->getCenterX() - worldX;
-            dragOffsetY = ring->getCenterY() - worldY;
-        } else if (activeSelection.part == ShapeType::BODY_ELLIPSE ||
-                   activeSelection.part == ShapeType::CENTER_POINT_ELLIPSE) {
-            Ellipse* ellipse = static_cast<Ellipse*>(activeSelection.bShape->parent);
-            dragOffsetX = ellipse->cx - worldX;
-            dragOffsetY = ellipse->cy - worldY;
-        }
+        fromHandle = false;
+        beginDrag(worldX, worldY, selectedBefore);
     }
     else if (action == 2) { // ACTION_MOVE
-        if (!downMoved && std::hypot(worldX - downX, worldY - downY) > 0.5f * downTol) { downMoved = true; pickCycleValid = false; }
+        if (!downMoved && std::hypot(worldX - downX, worldY - downY) > 0.5f * downTol) {
+            downMoved = true; pickCycleValid = false;
+            // Seçili şekle dokunmak seçimini kaldırır; sürüklenirse seçili KALIR (taşı / sil düğmeleri kaybolmasın).
+            if (activeSelection.bShape) {
+                if (multiDragActive) ShapeRepository::selectWholeShape(activeSelection.bShape->parent);   // topluca seçilmişti
+                else activeSelection.bShape->isSelected = true;
+            }
+        }
         // Seçmek OYNATMAZ (2026-12-17): eşik aşılmadan sürükleme başlamaz. Eskiden kıpırdamayan parmak bile çözücüyü
         // çalıştırıp 1e-15'lik artıkla geçmişe görünmez bir geri alma adımı yazıyor, titreyen parmak şekli kaydırıyordu.
         if (!downMoved) return;
@@ -202,8 +131,9 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
             // EGL context YOK. Sadece delta biriktirilir; asıl iş GL thread'inde
             // (ModeDispatcher::processPendingUpdates) ShapeBox::translateSelectedBy ile
             // yapılır (nextUpdate/tek-şekil sürüklemesiyle AYNI erteleme deseni).
-            multiDragDX = worldX - multiDragLastPos.x;
-            multiDragDY = worldY - multiDragLastPos.y;
+            // Kare gecikirse iki hareket tek kareye düşer: henüz işlenmemiş delta BİRİKİR (eskiden kayboluyor, seçim geride kalıyordu).
+            multiDragDX = (multiDragPending ? multiDragDX : 0.f) + worldX - multiDragLastPos.x;
+            multiDragDY = (multiDragPending ? multiDragDY : 0.f) + worldY - multiDragLastPos.y;
             multiDragPending = true;
             multiDragLastPos = glm::vec2(worldX, worldY);
             return;
@@ -219,12 +149,14 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
     else if (action == 1) { // ACTION_UP
         if (multiDragActive) {
             multiDragActive = false;
+            lastMovedShape = activeSelection.bShape ? activeSelection.bShape->parent : nullptr;     // kesişim noktaları yenilensin
+            activeSelection = {nullptr, ShapeType::NONE};     // kalırsa taşı / sil düğmeleri "hâlâ sürükleniyor" sanıp dönmez
             box->pushState();
             return;
         }
         // Üst üste duran uçlar: sürüklemesiz dokunuş. Aynı noktada ≥ 2 uç varsa ilk dokunuş döngüyü başlatır, sonrakiler
         // sıradaki uca geçer; seçim ve bilgi mesajı ("Daire 2 (merkez) · 2/2") güncellenir.
-        if (!downMoved && activeSelection.bShape && activeSelection.bShape->parent) {
+        if (!downMoved && !fromHandle && activeSelection.bShape && activeSelection.bShape->parent) {
             const auto cl = ShapeRepository::gripsAtSamePoint(box, activeSelection.bShape->parent, activeSelection.part, downTol);
             size_t k = cl.size();
             for (size_t i = 0; i < cl.size(); ++i)
@@ -250,6 +182,106 @@ void InputHandler::handleMove(int action, float worldX, float worldY, float zoom
         }
         activeSelection = {nullptr, ShapeType::NONE};
     }
+}
+
+void InputHandler::beginDrag(float worldX, float worldY, const std::vector<Shape*>& selectedBefore) {
+    dragOffsetX = 0;
+    dragOffsetY = 0;
+    multiDragActive = false;
+    dragBlocked = false;
+
+    // Sürükleme oturumunu ta BAŞINDAN tohumla: ConstraintSolver'daki rijit
+    // kaydırma hazırlığı (prepareDraggedGrip) bir kareden diğerine parmağın ne
+    // kadar kaydığını bilmek zorunda. Tohumlanmazsa İLK kare farkı hesaplayamaz
+    // ve o karede şekil bir miktar kısalır (ölçüldü: 65.3 → 61.9, sonraki kareler
+    // tamamen sabit). Burada tohumlayınca ilk kare de rijit olur.
+    box->dragTrackValid = false;
+    box->bodyDragPrevValid = false;   // yeni gövde sürüklemesi (bkz. ConstraintSolver.cpp, retranslateBodyDrag)
+    box->bodyDragGrabPreset = false;
+    if (activeSelection.bShape != nullptr) {
+        Shape* ds = activeSelection.bShape->parent;
+        box->beginBodyDragGrab(ds, activeSelection.part, worldX, worldY);   // tutulan nokta: başlangıç pozundan
+        double gx, gy;
+        if (box->getGripPosition(ds, activeSelection.part, gx, gy)) {
+            box->dragTrackShape = ds;
+            box->dragTrackPart  = activeSelection.part;
+            box->dragTrackX     = gx;
+            box->dragTrackY     = gy;
+            box->dragTrackValid = true;
+        }
+    }
+
+    // Dokunulan şekil BU DOKUNUŞTAN ÖNCE de seçiliyse VE o sırada ≥2 şekil seçiliyse:
+    // bu BİLİNÇLİ bir çoklu seçim taşımasıdır — tek-şekil solver yoluna hiç girilmez
+    // (aşağıdaki dragOffset hesapları da bu durumda kullanılmaz, translateSelectedBy
+    // kendi deltasını kullanır).
+    //
+    // KOŞUL "ÖNCE"YE BAKAR (2026-08-29). Eskiden findShapeAt'TEN SONRAKİ duruma
+    // bakılıyordu ve `hitTest`in toggle yan etkisi yüzünden mantık TERSİNE dönmüştü:
+    // seçili OLMAYAN bir şekle dokunmak onu seçili yapıp koşulu SAĞLIYOR, seçili
+    // olana dokunmak ise seçimi kaldırıp koşulu BOZUYORDU. Sonucu kullanıcı bildirdi
+    // (üç çizgili senaryo): bir çizgiyi sürükledikten sonra o çizgi SEÇİLİ KALIYOR,
+    // ardından İKİNCİ bir çizgiyi sürüklemek çoklu-taşımaya sapıyor ve
+    // `translateSelectedBy` İKİ ŞEKLİ BİRDEN, kısıtlamaları HİÇ ÇÖZMEDEN rijit
+    // ötelediği için eskiz bozuluyordu ("önce ikinciyi sonra üçüncüyü sürükledim,
+    // bozuluyor" / "üçüncüyü hareket ettirdiğimde ikinci de hareket ediyor").
+    //
+    // NOT: kısıtlamalı komşunun sürüklenen şekli TAKİP etmesi bu yolla DEĞİL,
+    // tek-şekil çözücü yoluyla olur (ölçüldü: iki daire merkezi arasında yatay
+    // mesafe 120 varken birini 100 birim çekmek ötekini 99.99 birim getiriyor).
+    // Yani buradaki daraltma o davranışı bozmaz, tam tersine sürüklemeyi onu
+    // sağlayan yola sokar.
+    Shape* touchedShape = activeSelection.bShape ? activeSelection.bShape->parent : nullptr;
+    bool touchedWasSelected =
+        touchedShape && std::find(selectedBefore.begin(), selectedBefore.end(),
+                                  touchedShape) != selectedBefore.end();
+    if (touchedWasSelected && selectedBefore.size() >= 2) {
+        multiDragActive = true;
+        multiDragLastPos = glm::vec2(worldX, worldY);
+        return;
+    }
+    // Tek-şekil sürüklemesi: BAŞKA şekillerin seçimi silinir. Sürükleme bittiğinde
+    // şekil seçili KALDIĞI için (hitTest toggle'ı), bu temizlik olmadan seçim
+    // dokunuştan dokunuşa SESSİZCE birikip yukarıdaki çoklu-taşıma dalını
+    // tetikliyordu.
+    if (touchedShape) box->clearSelectionsExcept(touchedShape);
+
+    // Türetilmiş (kesişim/teğetlik) noktalar SEÇİLEBİLİR ama SÜRÜKLENEMEZ.
+    // Kullanıcı bu noktalara ihtiyaç duyuyor (konumunu görmek, oraya çakışıklık
+    // vermek) — bu yüzden hit-test önceliğinde gövdelerin ÜSTÜNDELER ve dokununca
+    // seçiliyorlar. Ama konumları hesaplanmış bir SONUÇtur: sürüklenirlerse hiçbir
+    // kısıtlama onları tutmaz, serbestçe kayıp bayat kalırlar (2026-08-29'da
+    // kullanıcının "nokta ayrı bir şekilde sürükleniyor" dediği hata buydu).
+    dragBlocked = (touchedShape && box->isDerivedIntersectionPoint(touchedShape));
+
+    if (activeSelection.part == ShapeType::BODY_LINE) {
+        Line* line = static_cast<Line*>(activeSelection.bShape->parent);
+        dragOffsetX = line->x1 - worldX;
+        dragOffsetY = line->y1 - worldY;
+    } else if (activeSelection.part == ShapeType::BODY_ARC) {
+        Arc* arc = static_cast<Arc*>(activeSelection.bShape->parent);
+        dragOffsetX = arc->getCenterX() - worldX;
+        dragOffsetY = arc->getCenterY() - worldY;
+    } else if (activeSelection.part == ShapeType::CENTER_POINT_RING) {
+        Ring* ring = static_cast<Ring*>(activeSelection.bShape->parent);
+        dragOffsetX = ring->getCenterX() - worldX;
+        dragOffsetY = ring->getCenterY() - worldY;
+    } else if (activeSelection.part == ShapeType::BODY_ELLIPSE ||
+               activeSelection.part == ShapeType::CENTER_POINT_ELLIPSE) {
+        Ellipse* ellipse = static_cast<Ellipse*>(activeSelection.bShape->parent);
+        dragOffsetX = ellipse->cx - worldX;
+        dragOffsetY = ellipse->cy - worldY;
+    }
+}
+
+// TAŞI tutamağı: isabet testi yok, seçili olan tutulmuş sayılır. (x, y) şeklin ÜSTÜNDE bir nokta; parmak başka yerdedir.
+void InputHandler::beginSelectedDrag(const SelectionResult& sel, float worldX, float worldY, float zoomLevel) {
+    std::vector<Shape*> selected;
+    for (auto* s : box->shapes) if (s->isSelected()) selected.push_back(s);
+    activeSelection = sel;
+    downSticky = false; downMoved = false; fromHandle = true;
+    downX = worldX; downY = worldY; downTol = selectTolerance / (zoomLevel > 1e-6f ? zoomLevel : 1.0f);
+    beginDrag(worldX, worldY, selected);
 }
 
 void InputHandler::cancel() {

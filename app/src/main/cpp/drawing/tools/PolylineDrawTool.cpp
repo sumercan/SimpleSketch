@@ -47,7 +47,7 @@ void PolylineDrawTool::onTouch(int action, double worldX, double worldY,
         double mx = worldX - downWorldPos.x;
         double my = worldY - downWorldPos.y;
         double tapRadius = kTapRadius / (zoomLevel > 1e-6 ? zoomLevel : 1e-6);
-        bool isTap = mx * mx + my * my < tapRadius * tapRadius;
+        bool isTap = endsChain >= 0 ? endsChain != 0 : mx * mx + my * my < tapRadius * tapRadius;
         isDrawing = false;
         hasPreview = false;
         outSnapResult.type = SnapManager::SNAP_NONE;

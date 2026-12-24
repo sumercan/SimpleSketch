@@ -186,31 +186,40 @@ static void addCutEndSymmetry(ShapeBox* box, Shape* piece, ShapeType grip) {
     }
 }
 
-bool TrimTool::trimAt(ShapeBox* box, Shape* target, double worldX, double worldY) {
-    if (!box || !target) return false;
+namespace {
+// Dokunulan yerde hangi aralık gider, hangileri kalır? Sahneyi değiştirmez: kırpma da, nişan alırken yanan parça da bunu
+// kullanır (TrimTool::goneSpan). Parametre: çizgide 0..1, yayda başından açı, dairede açı.
+struct CutPlan {
+    struct KeepSeg { double from, to; bool fromIsCut, toIsCut; };
+    bool cyclic = false;
+    double maxParam = 0.0;
+    std::vector<std::pair<double, Shape*>> cutList;
+    std::vector<KeepSeg> keep;
+    double goneFrom = 0.0, goneTo = 0.0;
+    bool compute(ShapeBox* box, Shape* target, double worldX, double worldY);
+};
+
+bool CutPlan::compute(ShapeBox* box, Shape* target, double worldX, double worldY) {
     auto* line = dynamic_cast<Line*>(target);
     auto* arc  = dynamic_cast<Arc*>(target);
     auto* ring = dynamic_cast<Ring*>(target);
     if (!line && !arc && !ring) return false; // Point kırpılamaz
 
-    const bool  cyclic   = (ring != nullptr) || (arc && arc->body->is_fullCircle());
-    const double maxParam = line ? 1.0 : (cyclic ? kTrimTwoPi : arc->body->getSweepAngle());
-    if (maxParam <= kTrimEps) return false;
-    // İşlem öncesi tutarlılık (sondaki kapı için): önceden tutarsız alt-graf (eski dosya) kapıdan muaftır.
-    bool preOk = ConstraintSolver::isSubgraphConsistent(box, target);
+    cyclic = (ring != nullptr) || (arc && arc->body->is_fullCircle());
+    maxParam = line ? 1.0 : (cyclic ? TrimTool::kTrimTwoPi : arc->body->getSweepAngle());
+    if (maxParam <= TrimTool::kTrimEps) return false;
 
     // 1. Kesim parametrelerini topla (hedefin TÜM diğer şekillerle kesişimleri)
     IntersectionData da = target->getIntersectionData();
-    std::vector<std::pair<double, Shape*>> cutList;
     for (auto* other : box->shapes) {
         if (other == target) continue;
         IntersectionData db = other->getIntersectionData();
         if (db.category == CAT_POINT) continue; // nokta bir şekli kesmez
         for (const auto& p : Geometry::intersect(da, db)) {
             double t;
-            if (!trimParamOf(target, cyclic, p.x, p.y, t)) continue;
+            if (!TrimTool::trimParamOf(target, cyclic, p.x, p.y, t)) continue;
             // Uçtaki temas bölmez (zaten orada şekil bitiyor)
-            if (!cyclic && (t <= kTrimEps || t >= maxParam - kTrimEps)) continue;
+            if (!cyclic && (t <= TrimTool::kTrimEps || t >= maxParam - TrimTool::kTrimEps)) continue;
             cutList.push_back({t, other});
         }
     }
@@ -220,39 +229,23 @@ bool TrimTool::trimAt(ShapeBox* box, Shape* target, double worldX, double worldY
               });
     cutList.erase(std::unique(cutList.begin(), cutList.end(),
                       [](const std::pair<double,Shape*>& a, const std::pair<double,Shape*>& b) {
-                          return std::fabs(a.first - b.first) < kTrimEps;
+                          return std::fabs(a.first - b.first) < TrimTool::kTrimEps;
                       }),
                   cutList.end());
     // Döngüsel şekilde 0 ve 2π AYNI noktadır: orada kesen iki şekil double gürültüsüyle biri
     // 1e-9'a, öteki 2π'ye düşebiliyor ve birleşmiyordu. Sıfır boylu "son aralık" doğuyor, dokunuş
     // ona düşünce dairenin tamamı siliniyordu (2026-11-12, 33. teknik resim — cırcır çarkının
     // omurgaları 0°'de üst üste).
-    if (cyclic && cutList.size() >= 2 && cutList.back().first - cutList.front().first > kTrimTwoPi - kTrimEps)
+    if (cyclic && cutList.size() >= 2 && cutList.back().first - cutList.front().first > TrimTool::kTrimTwoPi - TrimTool::kTrimEps)
         cutList.pop_back();
     std::vector<double> cuts;
     cuts.reserve(cutList.size());
     for (const auto& c : cutList) cuts.push_back(c.first);
-    // Döngüsel şekilde (daire / tam yay) kalan parçanın bitiş parametresi `from + sweep`
-    // 2π'yi AŞABİLİR, kesim listesi ise [0, 2π) aralığında: karşılaştırma dairesel
-    // olmalı. Eskiden eşleşme bulunamıyor ve kırpılan dairenin BİTİŞ ucu kesen şekle
-    // bağlanmadan serbest kalıyordu (2026-11-06, kama kanallı mil: 105.5° + 329° = 434.5°
-    // ↔ kesim 74.5°).
-    auto shapeAtCut = [&](double t) -> Shape* {
-        for (const auto& c : cutList) {
-            double d = std::fabs(c.first - t);
-            if (cyclic) d = std::fabs(trimWrap2Pi(c.first - t + 0.5 * kTrimTwoPi) - 0.5 * kTrimTwoPi);
-            if (d < kTrimEps) return c.second;
-        }
-        return nullptr;
-    };
-
     double tp;
-    if (!trimParamOf(target, cyclic, worldX, worldY, tp)) return false;
+    if (!TrimTool::trimParamOf(target, cyclic, worldX, worldY, tp)) return false;
 
     // 2. Dokunuşun düştüğü aralığı bul → KALACAK aralıkları belirle
-    struct KeepSeg { double from, to; bool fromIsCut, toIsCut; };
-    (void)shapeAtCut;
-    std::vector<KeepSeg> keep;
+    goneTo = maxParam;
     if (cuts.empty() || (cyclic && cuts.size() < 2)) {
         // Kırpacak sınır yok: şeklin tamamı gider
     } else if (cyclic) {
@@ -265,8 +258,11 @@ bool TrimTool::trimAt(ShapeBox* box, Shape* target, double worldX, double worldY
             if (tp > cuts[k] && tp <= cuts[k + 1]) { i = k; break; }
         }
         double from  = cuts[(i + 1) % cuts.size()];
-        double sweep = trimWrap2Pi(cuts[i] - from);
-        if (sweep > kTrimEps) keep.push_back({from, from + sweep, true, true});
+        double sweep = TrimTool::trimWrap2Pi(cuts[i] - from);
+        if (sweep > TrimTool::kTrimEps) {
+            keep.push_back({from, from + sweep, true, true});
+            goneFrom = cuts[i]; goneTo = cuts[i] + TrimTool::kTrimTwoPi - sweep;
+        }
     } else {
         double lo = 0.0, hi = maxParam;
         bool hasLo = false, hasHi = false;
@@ -274,9 +270,47 @@ bool TrimTool::trimAt(ShapeBox* box, Shape* target, double worldX, double worldY
             if (c < tp)       { lo = c; hasLo = true; }
             else if (!hasHi)  { hi = c; hasHi = true; }
         }
+        goneFrom = lo; goneTo = hi;
         if (hasLo) keep.push_back({0.0, lo, false, true});
         if (hasHi) keep.push_back({hi, maxParam, true, false});
     }
+    return true;
+}
+
+} // namespace
+
+bool TrimTool::goneSpan(ShapeBox* box, Shape* target, double worldX, double worldY, double& from, double& to) {
+    CutPlan plan;
+    if (!box || !target || !plan.compute(box, target, worldX, worldY)) return false;
+    from = plan.goneFrom; to = plan.goneTo;
+    return true;
+}
+
+bool TrimTool::trimAt(ShapeBox* box, Shape* target, double worldX, double worldY) {
+    if (!box || !target) return false;
+    auto* line = dynamic_cast<Line*>(target);
+    auto* arc  = dynamic_cast<Arc*>(target);
+    auto* ring = dynamic_cast<Ring*>(target);
+    if (!line && !arc && !ring) return false; // Point kırpılamaz
+    CutPlan plan;
+    if (!plan.compute(box, target, worldX, worldY)) return false;
+    const bool cyclic = plan.cyclic;
+    const auto& keep = plan.keep;
+    // İşlem öncesi tutarlılık (sondaki kapı için): önceden tutarsız alt-graf (eski dosya) kapıdan muaftır.
+    bool preOk = ConstraintSolver::isSubgraphConsistent(box, target);
+    // Döngüsel şekilde (daire / tam yay) kalan parçanın bitiş parametresi `from + sweep`
+    // 2π'yi AŞABİLİR, kesim listesi ise [0, 2π) aralığında: karşılaştırma dairesel
+    // olmalı. Eskiden eşleşme bulunamıyor ve kırpılan dairenin BİTİŞ ucu kesen şekle
+    // bağlanmadan serbest kalıyordu (2026-11-06, kama kanallı mil: 105.5° + 329° = 434.5°
+    // ↔ kesim 74.5°).
+    auto shapeAtCut = [&](double t) -> Shape* {
+        for (const auto& c : plan.cutList) {
+            double d = std::fabs(c.first - t);
+            if (cyclic) d = std::fabs(trimWrap2Pi(c.first - t + 0.5 * kTrimTwoPi) - 0.5 * kTrimTwoPi);
+            if (d < kTrimEps) return c.second;
+        }
+        return nullptr;
+    };
 
     // 3. Orijinal geometri + görsel özellikleri yakala
     double ox1 = 0, oy1 = 0, ox2 = 0, oy2 = 0;            // Line

@@ -6,7 +6,10 @@
 // Yeni test: işlevi buraya ekle + register_ui_modes() içine RUN(test_adi); yaz.
 #include <sstream>
 #include <fstream>
+#include "constraints/ConstraintVisibility.h"
 #include "ui_session.h"
+#include "../../app/src/main/cpp/core/ModeDispatcher.h"
+#include <random>
 
 static void dumpScene(ShapeBox& box, const char* tag) {
     printf("  [SAHNE] %s\n", tag);
@@ -34,6 +37,502 @@ static void test_ui_draw_line_rect_circle() {
 }
 
 // Yardımcı mod (1.2.0): açıkken her araç yardımcı şekil üretir; kapanınca normale döner; tek geri alma adımı.
+// ── KISITLARI OTO GİZLE (2026-12-23): constraints/ConstraintVisibility.h ──
+static void test_constraints_auto_hide() {
+    printf("test_constraints_auto_hide\n");
+    using namespace constraint_view;
+    ShapeBox box; UiSession s(box);
+    // A: sol ucu sabit, yatay, 60 → yeşil. B: yalnız boyu var → gri. A ile B paralel.
+    Line* a = s.drawLine(-70, 40, -10, 42);
+    Line* b = s.drawLine(-70, -40, 0, -44);
+    s.setMode(FIXED_POINT); s.tap(-70, 40); s.answerFixed(-70, 40);
+    s.setMode(HORIZONTAL); s.tap(-30, a->y1);
+    s.setMode(LENGTH); s.tap(-40, a->y1); s.answer(60);
+    s.setMode(LENGTH); s.tap(-35, -42); s.answer(70);
+    s.setMode(SELECT);
+    check(a->isFullyConstrained && !b->isFullyConstrained, "Sahne: biri yeşil, biri gri");
+    auto gc = [&](GeometricConstraintType t, Shape* sh) -> GeometricConstraint& {
+        for (auto& g : box.geometricConstraints) if (g.type == t && g.shape == sh) return g;
+        printf("  [ÖLÇÜM] kısıt yok\n"); static GeometricConstraint none; return none;
+    };
+    auto listHidden = [&] { std::string t = box.constraintListText(); int n = 0; for (size_t i = 0; (i = t.find("|1\n", i)) != std::string::npos; ++i) ++n; return n; };
+    auto label = [&](Shape* sh) {   // ölçünün sayısı dokunulabilir mi
+        const GeometricConstraint& g = gc(GC_LENGTH, sh);
+        DimensionLabelLayout::Box lb;
+        if (!DimensionLabelLayout::labelBox(&box, g, 1.0f, lb)) return false;
+        const int i = s.u.r.hitTestDimensionAt(UiRig::sx((lb.minX + lb.maxX) / 2), UiRig::sy((lb.minY + lb.maxY) / 2));
+        return i >= 0 && &box.geometricConstraints[i] == &g;
+    };
+    const std::string saved = box.save();
+    s.frame(); check(label(a) && label(b), "Varsayılan (CUSTOM): iki ölçü de görünür");
+    mode = AUTO; s.frame();
+    check(isHidden(gc(GC_LENGTH, a)) && isHidden(gc(GC_HORIZONTAL, a)) && !isHidden(gc(GC_LENGTH, b)), "Oto: yeşilin kısıtları gizli, grininki görünür");
+    check(!label(a) && label(b) && listHidden() == 3, "Oto: gizli ölçüye dokunulamaz, listede soluk");
+    check(box.save() == saved, "Oto gizleme çizim dosyasını değiştirmez");
+    s.tap(-25, 40);
+    check(a->isSelected() && !isHidden(gc(GC_LENGTH, a)) && label(a), "Yeşil şekil seçilince ölçüsü görünür ve dokunulur");
+    check(listHidden() == 3, "Seçim listedeki göz durumunu değiştirmez");
+    s.setMode(DELETE_CONSTRAINT); check(!isHidden(gc(GC_LENGTH, a)), "Kısıtlama Sil'de gizli yeşil kısıtlar görünür");
+    s.setMode(SELECT); check(isHidden(gc(GC_LENGTH, a)), "Araçtan çıkınca yeniden gizlenir");
+
+    // Yeşil ile gri arasındaki kısıt: hepsi yeşil değil → görünür.
+    s.setMode(PARALLEL); s.tap(-25, 40); s.tap(-20, -43); s.setMode(SELECT);
+    bool found = false;
+    for (auto& g : box.geometricConstraints) if (g.type == GC_PARALLEL) { found = true; check(!isHidden(g), "Biri gri olan ikili kısıt görünür kalır"); }
+    check(found, "Paralel kuruldu");
+
+    // Tek göz: oto'da yeşil ölçüyü geri getirir, dosyada kalır; tek tek gizlenen gri oto'da da gizli.
+    int ia = (int)(&gc(GC_LENGTH, a) - &box.geometricConstraints[0]), ib = (int)(&gc(GC_LENGTH, b) - &box.geometricConstraints[0]);
+    box.setConstraintHidden('G', ia, false); box.setConstraintHidden('G', ib, true); s.frame();
+    check(mode == AUTO && !isHidden(box.geometricConstraints[ia]) && isHidden(box.geometricConstraints[ib]), "Oto: göz tek tek göster / gizle");
+    ShapeBox copy; copy.load(box.save(), true);
+    check(copy.geometricConstraints[ia].pinned && copy.geometricConstraints[ib].hidden, "Göz seçimleri kaydedilip yüklenir");
+    mode = SHOW_ALL; check(listHidden() == 0, "Hepsini göster: tek tek gizlenen de görünür");
+    mode = HIDE_ALL; s.frame(); check(listHidden() == (int)box.geometricConstraints.size() && !label(b), "Hepsini gizle");
+    mode = AUTO; check(!isHidden(box.geometricConstraints[ia]) && isHidden(box.geometricConstraints[ib]), "Düğme turu tek tek seçimleri silmez");
+    mode = HIDE_ALL; box.setConstraintHidden('G', ib, false);
+    check(mode == CUSTOM && listHidden() == (int)box.geometricConstraints.size() - 1 && !isHidden(box.geometricConstraints[ib]), "Hepsi gizliyken göz yalnız o satırı açar");
+    // Oradan oto'ya dönünce topluca gizlenenler gizli KALMAZ; kullanıcının kendi gizlediği kalır (dosyadan sonra da).
+    const int ip = (int)(std::find_if(box.geometricConstraints.begin(), box.geometricConstraints.end(), [](auto& g) { return g.type == GC_PARALLEL; }) - box.geometricConstraints.begin());
+    check(isHidden(box.geometricConstraints[ip]), "Hepsi gizliden açılan tek göz: paralel hâlâ gizli");
+    copy.load(box.save(), true);
+    mode = AUTO; check(!isHidden(box.geometricConstraints[ip]) && !isHidden(copy.geometricConstraints[ip]), "Oto'ya dönünce topluca gizlenen kısıt yeniden görünür");
+    box.setConstraintHidden('G', ip, true); mode = HIDE_ALL; box.setConstraintHidden('G', ib, false); mode = AUTO;
+    check(isHidden(box.geometricConstraints[ip]) && !isHidden(box.geometricConstraints[ib]), "Tek tek gizlenen, turdan sonra da gizli");
+    mode = CUSTOM;
+    s.sceneOk("Oto gizleme", 1e-6, /*undoCheck=*/false);   // göz düğmesi geçmişe adım yazmaz
+}
+
+// ── ARAÇLARDA ARTI (2026-12-23): parlayan (ModeDispatcher::aimTarget) ile kaldırınca aracın aldığı AYNI olmalı ──
+struct AimTargetProbe {
+    // Aracın dokunuşla yazdığı her şey: seçim adımları + kareye ertelenen işler.
+    static std::vector<const void*> picked(GLESRenderer& r) {
+        return {r.intersectionShape1, r.coincidentFirstShape, r.pairFirstShape, r.dimFirstShape, r.angleFirstShape, r.filletFirstShape,
+                r.chamferFirstShape, r.mirrorFirstShape, r.symFirstShape, r.symSecondShape, r.arrayFirstShape, r.rotateFirstShape, r.scaleFirstShape,
+                r.pendingIntersectionA, r.pendingIntersectionB, r.pendingCoincidentMaster, r.pendingCoincidentSlave, r.pendingGeometricShape,
+                r.pendingPairA, r.pendingPairB, r.pendingDimensionShape, r.pendingDimPairA, r.pendingDimPairB, r.pendingFixedPointShape,
+                r.pendingAngleA, r.pendingAngleB, r.pendingPointOnOwner, r.pendingPointOnTarget, r.pendingFilletA, r.pendingFilletB,
+                r.pendingChamferA, r.pendingChamferB, r.pendingOffsetShape, r.pendingMirrorShape, r.pendingMirrorAxisLine,
+                r.pendingSymA, r.pendingSymB, r.pendingSymAxisLine, r.pendingArrayShape, r.pendingRotateShape, r.pendingScaleShape};
+    }
+    static std::vector<int> refs(GLESRenderer& r) {
+        return {(int)r.coincidentFirstIsAxis, (int)r.pendingCoincidentCategory, (int)r.pendingDimPairBRef, (int)r.pendingAngleAxisRef,
+                (int)r.pendingMirrorAxisRef, (int)r.pendingSymAxisRef, r.pendingDeleteGeomIndex, r.pendingDeleteCoincidentIndex,
+                (int)r.pendingTrimQueue.size(), (int)r.pendingExtendQueue.size()};
+    }
+    static AimTarget target(GLESRenderer& r, double x, double y) { r.pickScale = GLESRenderer::kAimPickScale; return ModeDispatcher::aimTarget(&r, (float)x, (float)y); }
+    // Parlama denetimini ATLAYARAK aracın kendisine sor.
+    static void rawPick(GLESRenderer& r, double x, double y) { r.aimPlacing = true; r.handleTouch(ACTION_DOWN, UiRig::sx(x), UiRig::sy(y)); r.aimPlacing = false; }
+    // Döndür / Ölçekle'nin ikinci adımı şekli değil dönme noktasının KOORDİNATINI saklar.
+    static bool pivotIs(GLESRenderer& r, int m, double x, double y) {
+        return m == ROTATE ? r.pendingRotateShape && std::hypot(r.pendingRotatePivotX - x, r.pendingRotatePivotY - y) < 1e-4
+                           : r.pendingScaleShape && std::hypot(r.pendingScalePivotX - x, r.pendingScalePivotY - y) < 1e-4;
+    }
+    static bool deletes(GLESRenderer& r, const AimTarget& t) { return r.pendingDeleteGeomIndex == t.geom && r.pendingDeleteCoincidentIndex == t.coincident; }
+    static bool icon(GLESRenderer& r, const GeometricConstraint& gc, float& x, float& y) { return r.constraintIconAnchor(gc, 0, x, y); }
+    static Shape* first(GLESRenderer& r) {
+        for (Shape* s : {r.intersectionShape1, r.coincidentFirstShape, r.pairFirstShape, r.dimFirstShape, r.angleFirstShape, r.filletFirstShape,
+                         r.chamferFirstShape, r.mirrorFirstShape, r.symSecondShape, r.symFirstShape, r.arrayFirstShape, r.rotateFirstShape, r.scaleFirstShape}) if (s) return s;
+        return nullptr;
+    }
+};
+
+static void test_aim_target_matches_tools() {
+    printf("test_aim_target_matches_tools\n");
+    ShapeBox box; UiSession s(box);
+    s.drawLine(-60, 50, -10, 60); s.drawLine(-60, 40, -52, 41); s.drawRect(-70, 10, -20, -30);   // ikincisi kısacık
+    s.drawCircle(40, 40, 18); s.drawCircle(45, -40, 9); s.drawLine(10, -10, 60, -12);
+    s.setMode(LENGTH); s.tap(-35, 55); s.answer(50);
+    s.setMode(COINCIDENT); s.tap(60, -12); s.tap(40, 40);
+    auto near = [&](Shape* a, ShapeType g, Shape* b) {      // üst üste uçlardan herhangi biri aynı yerdir
+        double ax, ay; if (!box.getGripPosition(a, g, ax, ay)) return a == b;
+        for (BasicShape* p : box.points) { double x, y; if (p->parent == b && box.getGripPosition(b, p->shape_type, x, y) && std::hypot(x - ax, y - ay) < 3) return true; }
+        return a == b;
+    };
+    const int modes[] = {INTERSECTION, COINCIDENT, HORIZONTAL, VERTICAL, PARALLEL, EQUAL_LENGTH, TANGENT, LENGTH, RADIUS, DISTANCE_H, DISTANCE_V, ANGLE,
+                         TRIM, DELETE_CONSTRAINT, EXTEND, POINT_ON_SHAPE, FILLET, CHAMFER, OFFSET, MIRROR, ARRAY, ROTATE, SCALE, EQUAL_RADIUS, CONCENTRIC, FIXED_POINT, SYMMETRIC};
+    std::mt19937 rng(7); std::uniform_real_distribution<double> ux(-75, 70), uy(-55, 70), uj(-3, 3);
+    using P = AimTargetProbe;
+    auto point = [&](int m, double& x, double& y) {     // yarısı şekillerin dibinden, kalanı her yerden
+        x = ux(rng); y = uy(rng);
+        if ((m == EQUAL_RADIUS || m == CONCENTRIC) && rng() % 2) {
+            const bool big = rng() % 2; const double a = ux(rng), rr = (big ? 18 : 9) + uj(rng);
+            x = (big ? 40 : 45) + rr * std::cos(a); y = (big ? 40 : -40) + rr * std::sin(a); return;
+        }
+        float ix, iy;
+        if (m == DELETE_CONSTRAINT && rng() % 2 && P::icon(s.u.r, box.geometricConstraints[rng() % box.geometricConstraints.size()], ix, iy)) {
+            x = ix + uj(rng); y = iy + uj(rng); return;
+        }
+        if (rng() % 2) { BasicShape* p = box.points[rng() % box.points.size()]; double gx, gy;
+            if (box.getGripPosition(p->parent, p->shape_type, gx, gy)) { x = gx + uj(rng); y = gy + uj(rng); } }
+        else if (rng() % 3 == 0) (rng() % 2 ? x : y) = uj(rng);
+    };
+    for (int m : modes) {
+        int bad = 0, hits = 0, seconds = 0;
+        for (int k = 0; k < 400; ++k) {
+            s.u.r.setMode(m); s.warning();
+            for (int step = 0; step < 3; ++step) {
+                double x, y; point(m, x, y);
+                Shape* first = P::first(s.u.r);
+                const AimTarget t = P::target(s.u.r, x, y);
+                const auto p0 = P::picked(s.u.r); const auto r0 = P::refs(s.u.r);
+                P::rawPick(s.u.r, x, y);
+                const auto p1 = P::picked(s.u.r); const auto r1 = P::refs(s.u.r);
+                const bool changed = p0 != p1 || r0 != r1;
+                bool ok = true;
+                if (t.kind == AimTarget::NOTHING) ok = !changed || s.u.r.getLastTouchWasMiss();
+                else if (t.kind == AimTarget::SHAPE || t.kind == AimTarget::GRIP) {
+                    ++hits; ok = r0 != r1 || (first && P::first(s.u.r) == first && t.shape == first);     // kuyruk (Kırp, Uzat) / aynı şekil: tazeleme
+                    if (first && !P::first(s.u.r) && t.shape == first) ok = true;                            // iptal
+                    for (size_t i = 0; i < p1.size(); ++i) if (p1[i] && p1[i] != p0[i] && near(t.shape, t.kind == AimTarget::GRIP ? t.part : NONE, (Shape*)p1[i])) ok = true;
+                    if (m == POINT_ON_SHAPE || m == COINCIDENT || m == SYMMETRIC || m == LENGTH || m == DISTANCE_H || m == DISTANCE_V) ok = ok || (first && near(t.shape, t.part, first));
+                    double gx, gy;
+                    if ((m == ROTATE || m == SCALE) && first && t.shape != first)
+                        ok = box.getGripPosition(t.shape, t.part, gx, gy) && P::pivotIs(s.u.r, m, gx, gy);
+                } else if (t.kind == AimTarget::CONSTRAINT) { ++hits; ok = P::deletes(s.u.r, t); }
+                else ok = changed;
+                if (first) ++seconds;
+                if (!ok) { if (!bad++) printf("  [ÖLÇÜM] mod %d adım %d (%.3f, %.3f): tür %d şekil %p\n", m, step, x, y, (int)t.kind, (void*)t.shape); }
+                if (!P::first(s.u.r) || s.u.r.getLastTouchWasMiss()) break;
+            }
+            s.u.r.onSceneReplaced();      // ertelenen işler uygulanmasın: sahne sabit kalsın
+        }
+        check(bad == 0 && hits > 20, "Mod " + std::to_string(m) + ": parlayan = seçilen (" + std::to_string(hits) + " isabet, " + std::to_string(seconds) + " ikinci adım)");
+    }
+}
+
+// Kırp: yanan aralık silinenin ta kendisi. Kırpmadan önce aralıkta olan her nokta sonra şekilsiz, dışındaki her nokta şekilli.
+static void test_aim_trim_lights_removed_piece() {
+    printf("test_aim_trim_lights_removed_piece\n");
+    std::mt19937 rng(3); std::uniform_real_distribution<double> u(0, 1);
+    int bad = 0, parts = 0, runs = 0;
+    for (int k = 0; k < 120; ++k) {
+        ShapeBox box; UiSession s(box);
+        Shape* t = nullptr;
+        if (k % 3 == 0) t = s.drawLine(-60, 5, 60, 12);
+        else if (k % 3 == 1) t = s.drawCircle(0, 0, 40);
+        else { t = box.create_arc(0, 0, 40, 0, -20, 34.641, 3, 1, 1, 1); }
+        for (int c = 0; c < k % 5; ++c) { const double x = -50 + 100 * u(rng); s.drawLine(x, -70, x + 12 * u(rng), 70); }
+        const auto at = [&](double p) -> std::pair<double, double> {
+            if (auto* l = dynamic_cast<Line*>(t)) return {l->x1 + (l->x2 - l->x1) * p, l->y1 + (l->y2 - l->y1) * p};
+            if (auto* a = dynamic_cast<Arc*>(t)) { const double w = a->body->getStartAngle() + p; return {a->getCenterX() + a->getRadius() * std::cos(w), a->getCenterY() + a->getRadius() * std::sin(w)}; }
+            auto* r = dynamic_cast<Ring*>(t); return {r->x + r->radius * std::cos(p), r->y + r->radius * std::sin(p)};
+        };
+        const double span = k % 3 == 0 ? 1.0 : k % 3 == 1 ? 2 * M_PI : dynamic_cast<Arc*>(t)->body->getSweepAngle();
+        const auto hit = at(span * (0.05 + 0.9 * u(rng)));
+        double from, to; if (!TrimTool::goneSpan(&box, t, hit.first, hit.second, from, to)) { ++bad; continue; }
+        std::vector<std::pair<std::pair<double, double>, bool>> pts;
+        for (int i = 1; i < 60; ++i) {
+            const double p = span * i / 60, m = span * 0.01;
+            const bool in = (p > from + m && p < to - m) || (p + 2 * M_PI > from + m && p + 2 * M_PI < to - m && k % 3 == 1);
+            const bool out = (p < from - m || p > to + m) && !(k % 3 == 1 && p + 2 * M_PI > from - m && p + 2 * M_PI < to + m);
+            if (in || out) pts.push_back({at(p), in});
+        }
+        const std::vector<Shape*> cutters(box.shapes.begin() + 1, box.shapes.end());
+        s.setMode(TRIM); s.aimPlace(hit.first, hit.second);
+        for (const auto& q : pts) {
+            bool alive = false, onCutter = false;
+            for (Shape* o : box.shapes) {
+                if (!TrimTool::pointLiesOnShape(o, q.first.first, q.first.second, 1e-3)) continue;
+                (std::find(cutters.begin(), cutters.end(), o) != cutters.end() ? onCutter : alive) = true;
+            }
+            if (!onCutter && alive == q.second) ++bad;
+        }
+        ++runs; parts += to - from < span - 1e-6;
+    }
+    check(bad == 0 && runs == 120 && parts > 40, "Yanan parça = silinen parça (" + std::to_string(runs) + " kırpma, " + std::to_string(parts) + " kısmi, hatalı nokta " + std::to_string(bad) + ")");
+}
+
+static void test_aim_picks_short_line() {
+    printf("test_aim_picks_short_line\n");
+    ShapeBox box; UiSession s(box);
+    s.drawLine(-60, 0, -4, 0); Line* kisa = s.drawLine(-4, 0, 4, 0); s.drawLine(4, 0, 60, 0);
+    s.setMode(LENGTH); s.tap(0, 0.3);
+    check(!s.dialogOpen(), "Dokunuş: kısa çizginin ortası bir uca gider (eski davranış)");
+    s.setMode(LENGTH); s.aimPlace(0, 0.3);
+    check(s.dialogOpen(), "Artı: aynı yerde kısa çizginin kendisi seçilir");
+    check(s.answer(9) && std::fabs(kisa->x2 - kisa->x1 - 9) < 1e-6, "Ölçü kısa çizgiye verildi");
+
+    // Boşta kaldırmak: araçta kalır, ilk seçim durur; ikinci parmak artıyı kaldırır.
+    s.setMode(PARALLEL); s.aimPlace(-30, 0.5); check(kisa && box.shapes[0]->isSelected(), "İlk çizgi seçildi");
+    s.aimPlace(20, 60); check(!s.u.r.getLastTouchWasMiss() && box.shapes[0]->isSelected(), "Boşta kaldırınca araç ve ilk seçim durur");
+    s.aim(DrawingManager::AIM_BEGIN, 30, 0); s.aimAbort(); check(box.geometricConstraints.size() == 1 && box.shapes[0]->isSelected(), "Yakınlaştırma hiçbir şey seçmez");
+    s.setMode(HORIZONTAL); s.aimTap(20, 60); check(s.u.r.getLastTouchWasMiss(), "Kısa dokunuş boşta: eskisi gibi ıska");
+    s.setMode(SELECT); const std::string before = box.save(); s.aimPlace(-30, 0); check(box.save() == before, "Araç yokken artı yok");
+}
+
+// ── PARMAK MODU (2026-12-23): artı parmağın üstünde, nokta kalkışta konur (DrawingManager::aim) ──
+static void test_finger_aim_every_shape() {
+    printf("test_finger_aim_every_shape\n");
+    ShapeBox box; UiSession s(box);
+    const double tol = 1e-3;   // ekran pikselinin float yuvarlaması
+    auto near = [&](double a, double b) { return std::fabs(a - b) < tol; };
+
+    s.pickShape(SHAPE_POINT); s.aimPlace(-60, 80);
+    auto* p = dynamic_cast<Point*>(s.lastShape());
+    check(box.shapes.size() == 1 && p && near(p->x, -60) && near(p->y, 80), "Nokta: tek kalkışta artının olduğu yere");
+
+    s.pickShape(SHAPE_LINE); s.aimPlace(-50, 20);
+    check(box.shapes.size() == 1 && s.u.r.drawing()->placedPoints() == 1, "Çizgi: ilk kalkış yalnız başlangıcı koyar");
+    s.aimPlace(40, 35);
+    auto* l = dynamic_cast<Line*>(s.lastShape());
+    check(box.shapes.size() == 2 && l && near(l->x1, -50) && near(l->y1, 20) && near(l->x2, 40) && near(l->y2, 35), "Çizgi: ikinci kalkış bitişi koyar");
+    check(s.u.r.drawing()->placedPoints() == 0, "Çizgi bitince yarım şekil kalmaz");
+
+    s.pickShape(SHAPE_RING); s.aimPlace(10, -40); s.aimPlace(30, -40);
+    auto* r = dynamic_cast<Ring*>(s.lastShape());
+    check(r && near(r->x, 10) && near(r->y, -40) && near(r->radius, 20), "Daire: merkez, sonra yarıçap");
+
+    s.pickShape(SHAPE_ELLIPSE); s.aimPlace(-80, -60); s.aimPlace(-40, -80);
+    auto* e = dynamic_cast<Ellipse*>(s.lastShape());
+    check(e && near(e->cx, -60) && near(e->cy, -70) && near(e->rx, 20) && near(e->ry, 10), "Elips: kutunun iki köşesi");
+
+    size_t n = box.shapes.size();
+    s.pickShape(SHAPE_RECT); s.aimPlace(50, -60); s.aimPlace(80, -80);
+    check(box.shapes.size() == n + 4, "Dikdörtgen: iki köşe → 4 çizgi");
+    n = box.shapes.size();
+    s.pickShape(SHAPE_POLYGON); s.u.r.setPolygonSides(6); s.aimPlace(50, 60); s.aimPlace(70, 60);
+    check(box.shapes.size() > n, "Çokgen: merkez, sonra köşe");
+    s.sceneOk("Parmak modu, bütün şekiller");
+}
+
+static void test_finger_aim_arc() {
+    printf("test_finger_aim_arc\n");
+    // Bitiş noktasına KISA yoldan uzanır; kaydırılınca yönü izler ve 180°'yi geçer.
+    struct Case { double from, to, expectStart, expectSweep; const char* name; } cases[] = {
+        {90, 90, 0, 90, "doğrudan 90°'ye konur"},
+        {-90, -90, 270, 90, "doğrudan -90°'ye: saat yönünde 90"},
+        {100, 270, 0, 270, "100°'den 270°'ye kaydırılır: büyük yay"},
+        {-100, -300, 60, 300, "saat yönünde 300°"},
+    };
+    for (auto& c : cases) {
+        ShapeBox box; UiSession s(box);
+        s.pickShape(SHAPE_ARC); s.aimPlace(0, 0); s.aimPlace(40, 0);
+        check(box.shapes.empty() && s.u.r.drawing()->placedPoints() == 2, "Yay: iki nokta kondu, şekil yok");
+        auto at = [](double deg) { return std::pair{40 * std::cos(deg * M_PI / 180), 40 * std::sin(deg * M_PI / 180)}; };
+        s.aim(DrawingManager::AIM_BEGIN, at(c.from).first, at(c.from).second);
+        for (int i = 1; i <= 20; ++i) { auto q = at(c.from + (c.to - c.from) * i / 20); s.aim(DrawingManager::AIM_MOVE, q.first, q.second); }
+        s.aim(DrawingManager::AIM_PLACE, at(c.to).first, at(c.to).second);
+        Arc* a = findArc(box);
+        const double st = a ? std::fmod(a->body->getStartAngle() * 180 / M_PI + 720.0, 360.0) : -1, sw = a ? a->body->getSweepAngle() * 180 / M_PI : -1;
+        const double dSt = std::fabs(std::remainder(st - c.expectStart, 360.0));
+        if (!a || dSt > 0.01 || std::fabs(sw - c.expectSweep) > 0.01) printf("  [ÖLÇÜM] %s: başlangıç %.3f süpürme %.3f\n", c.name, st, sw);
+        check(a && dSt < 0.01 && std::fabs(sw - c.expectSweep) < 0.01, std::string("Yay ") + c.name);
+    }
+    // Süpürürken yakınlaştırma: merkez ve başlangıç kalır, izleme baştan alınır (önceki dolanma sayılmaz).
+    ShapeBox box; UiSession s(box);
+    s.pickShape(SHAPE_ARC); s.aimPlace(0, 0); s.aimPlace(40, 0);
+    s.aim(DrawingManager::AIM_BEGIN, 0, 40);
+    for (int d = 90; d <= 300; d += 10) s.aim(DrawingManager::AIM_MOVE, 40 * std::cos(d * M_PI / 180), 40 * std::sin(d * M_PI / 180));
+    s.aimAbort();
+    check(s.u.r.drawing()->placedPoints() == 2 && box.shapes.empty(), "Yakınlaştırma: yayın merkezi ve başlangıcı kaybolmaz");
+    s.aimTap(0, 40);
+    Arc* a = findArc(box);
+    check(a && std::fabs(a->body->getSweepAngle() * 180 / M_PI - 90) < 0.01, "Yakınlaştırmadan sonra yay baştan ölçülür");
+    s.sceneOk("Parmak modu, yay");
+}
+
+static void test_finger_aim_polyline() {
+    printf("test_finger_aim_polyline\n");
+    ShapeBox box; UiSession s(box);
+    s.pickShape(SHAPE_POLYLINE);
+    s.aimPlace(-50, 0); s.aimPlace(0, 30); s.aimPlace(2, 30);      // 2 birimlik kısa parça da çizilir
+    s.aimTap(50, 0);                                               // kısa dokunuş da nokta koyar
+    check(countLines(box) == 3 && box.coincidentGroups.size() == 2, "Çoklu çizgi: 4 nokta → 3 bağlı parça");
+    s.aimTap(50.5, 0.5);
+    check(countLines(box) == 3 && s.u.r.drawing()->placedPoints() == 0, "Son noktaya yeniden dokunmak bitirir");
+    s.aimPlace(-50, -50);
+    check(countLines(box) == 3 && s.u.r.drawing()->placedPoints() == 1, "Sonraki nokta yeni zincir başlatır");
+    s.setMode(SELECT);
+    check(s.u.r.drawing()->placedPoints() == 0, "Araçtan çıkınca yarım zincir bırakılır");
+
+    // Snap açık: başlangıca dönünce kapanır.
+    ShapeBox b2; UiSession t(b2, true);
+    t.pickShape(SHAPE_POLYLINE);
+    t.aimPlace(-50, 13); t.aimPlace(30, 47); t.aimPlace(21, -38); t.aimPlace(-49, 14);
+    check(countLines(b2) == 3 && b2.coincidentGroups.size() == 3 && t.u.r.drawing()->placedPoints() == 0, "Snap ile başlangıca dönünce üçgen kapanır");
+    t.sceneOk("Parmak modu, kapalı çoklu çizgi");
+}
+
+// ── SEÇ + TAŞI TUTAMAĞI (2026-12-23): parmak tutamakta (şekilden uzakta), şekil aynı miktarda kayar ──
+static void dragHandle(UiSession& s, double fx, double fy, double dx, double dy, int steps = 12) {
+    s.u.r.dragSelection(ACTION_DOWN, UiRig::sx(fx), UiRig::sy(fy)); s.frame();
+    for (int i = 1; i <= steps; ++i) { s.u.r.dragSelection(ACTION_MOVE, UiRig::sx(fx + dx * i / steps), UiRig::sy(fy + dy * i / steps)); s.frame(); }
+    s.u.r.dragSelection(ACTION_UP, UiRig::sx(fx + dx), UiRig::sy(fy + dy)); s.frame();
+}
+
+// Metamorfik tohum 21: küçük yuvarlatmada R sayısı teğet simgesinin üstüne biniyor. Simgenin ortasına dokunmak iki yönde de
+// simgeyi, sayının simgesiz yerine dokunmak sayıyı seçmeli.
+static void test_symbol_under_number() {
+    printf("test_symbol_under_number\n");
+    for (double m : {1.0, -1.0}) {
+        const std::string tag = m > 0 ? " (A)" : " (aynada)";
+        ShapeBox box; UiSession s(box, /*snap=*/true);
+        s.drawLine(m * -49.339389801025391, 0, m * 15.434346774458319, -81.096740154095897);
+        s.drawRect(m * -23.829688457598976, 31.611440897045412, m * -48.380458133945481, -5.2776714523215134);
+        s.setMode(20); s.tap(m * 15.434349060058594, -81.096733093261719); s.tap(m * -20.77882194519043, 28.560567855834957); fuzzCloseDialogs(s);
+        s.setMode(21); s.tap(m * -49.343325466479882, -29.653786565425584); s.tap(m * -4.7789396953944561, -52.492559147892933);
+        check(s.answer(3.0670486089665667), "Yuvarlatma kuruldu" + tag);
+        fuzzCloseDialogs(s);
+        auto count = [&](GeometricConstraintType t) { int n = 0; for (auto& gc : box.geometricConstraints) n += gc.type == t; return n; };
+        check(count(GC_TANGENT) == 2 && count(GC_RADIUS) == 1, "İki teğet, bir yarıçap" + tag);
+        s.setMode(DELETE_CONSTRAINT); s.tap(m * -43.938179079655725, -6.3667424447513978);
+        check(count(GC_TANGENT) == 1 && count(GC_RADIUS) == 1, "Simgenin ortasına dokununca simge silinir, sayı değil" + tag);
+        DimensionLabelLayout::Box lb;
+        for (auto& gc : box.geometricConstraints) if (gc.type == GC_RADIUS) check(DimensionLabelLayout::labelBox(&box, gc, 1.f, lb), "Sayının yeri var" + tag);
+        s.setMode(DELETE_CONSTRAINT); s.tap(lb.minX + 1, lb.minY + 1);
+        check(count(GC_TANGENT) == 1 && count(GC_RADIUS) == 0, "Sayının boş köşesine dokununca sayı silinir" + tag);
+    }
+}
+static void test_selection_handle() {
+    printf("test_selection_handle\n");
+    auto near = [](double a, double b) { return std::fabs(a - b) < 2e-3; };
+    double v[5];
+    {
+        ShapeBox box; UiSession s(box);
+        Line* a = s.drawLine(-40, 0, 0, 10); Line* b = s.drawLine(-40, 3, 0, 13);
+        s.setMode(SELECT);
+        check(!s.u.r.getSelectionBox(v), "Seçim yokken düğme yok");
+        s.aimPlace(-20, 5, -30, -20);
+        check(a->isSelected() && !b->isSelected(), "Seç: artının altındaki çizgi seçilir");
+        s.aimPlace(-20, 8);
+        check(!a->isSelected() && b->isSelected(), "Yeniden Seç: önceki seçim bırakılır");
+        s.aimPlace(-20, 8);
+        check(b->isSelected(), "Seçili şekil yeniden seçilince seçili kalır");
+        s.aimPlace(60, 60);
+        check(b->isSelected(), "Boşta kaldırmak seçimi değiştirmez");
+        check(s.u.r.getSelectionBox(v) && (int)v[0] == 3 && std::fabs(v[1] - UiRig::sx(-40)) < 0.5 && std::fabs(v[2] - UiRig::sy(13)) < 0.5 &&
+              std::fabs(v[3] - UiRig::sx(0)) < 0.5 && std::fabs(v[4] - UiRig::sy(3)) < 0.5, "Düğmelerin kutusu çizginin ekrandaki yeri");
+        const std::string before = box.save();
+        dragHandle(s, 0, -40, 0, 0);
+        check(box.save() == before && b->isSelected(), "Tutamağa dokunmak hiçbir şeyi oynatmaz");
+        dragHandle(s, 0, -40, 25, 30);
+        check(near(b->x1, -15) && near(b->y1, 33) && near(b->x2, 25) && near(b->y2, 43), "Çizgi parmakla aynı miktarda kayar");
+        check(near(a->x1, -40) && near(a->y1, 0) && b->isSelected(), "Öbür çizgi yerinde, seçim sürer");
+        const std::string after = box.save();
+        box.undo(); s.u.r.onSceneReplaced(); s.frame();
+        check(box.save() == before, "Taşıma tek geri alma adımı");
+        box.redo(); s.u.r.onSceneReplaced(); s.frame();
+        check(box.save() == after, "İleri al son yeri getirir");
+        s.sceneOk("Taşı tutamağı, çizgi");
+    }
+    {   // uç: yalnız o uç; daire: yarıçap değişmez, merkez kayar
+        ShapeBox box; UiSession s(box);
+        Line* a = s.drawLine(-40, 0, 0, 10); Ring* c = s.drawCircle(50, 20, 12);
+        s.setMode(SELECT);
+        s.aimPlace(0, 10);
+        check(s.u.r.getSelectionBox(v) && (int)v[0] == 1, "Uç seçiliyken çöp kutusu yok");
+        dragHandle(s, 20, -30, 10, 5);
+        check(near(a->x1, -40) && near(a->y1, 0) && near(a->x2, 10) && near(a->y2, 15), "Yalnız seçili uç taşınır");
+        s.aimPlace(62, 20);
+        check(c->isSelected() && !a->isSelected(), "Daire kenarından seçilir");
+        dragHandle(s, 20, -30, -20, -35);
+        check(near(c->radius, 12) && near(c->getCenterX(), 30) && near(c->getCenterY(), -15), "Daire taşınır, yarıçapı değişmez");
+        s.drag(18, -15, 10, -15);
+        check(!near(c->radius, 12) && c->isSelected(), "Kenarından doğrudan çekmek eskisi gibi yarıçapı değiştirir; seçili kalır");
+        // Birlikte seçilenlerden birini DOĞRUDAN tutup sürüklemek: hepsi taşınır, tutulan da seçili kalır (eskiden griye dönüyordu).
+        for (auto* sh : box.shapes) ShapeRepository::selectWholeShape(sh);
+        const double ax = a->x1, cx = c->getCenterX();
+        const float mx = (a->x1 + a->x2) / 2, my = (a->y1 + a->y2) / 2;
+        s.drag(mx, my, mx + 6, my - 4);
+        check(near(a->x1, ax + 6) && near(c->getCenterX(), cx + 6), "Seçilenler birlikte sürüklenir");
+        std::vector<BasicShape*> pts, bodies; a->getSubShapes(pts, bodies);
+        bool whole = !bodies.empty(); for (auto* q : bodies) whole = whole && q->isSelected;
+        check(whole && c->isSelected(), "Birlikte sürüklenen şekillerin hepsi seçili kalır");
+        double after[5];
+        check(s.u.r.getSelectionBox(after) && (int)after[0] == 3, "Toplu sürükleme bitince taşı ve sil düğmeleri döner");
+        s.tap(mx + 6, my - 4);
+        a->getSubShapes(pts, bodies);
+        check(!a->isSelected() && c->isSelected(), "Sürüklemeden dokunmak yalnız o şeklin seçimini kaldırır");
+        const size_t many = box.shapes.size();
+        fuzzDeleteSelected(s);
+        check(box.shapes.size() == many - 1 && std::find(box.shapes.begin(), box.shapes.end(), (Shape*)a) != box.shapes.end(), "Seçimden çıkarılan şekil silinmez");
+        s.tap((a->x1 + a->x2) / 2, (a->y1 + a->y2) / 2);
+        check(ShapeRepository::selectedPart(&box).count == 1 && !ShapeRepository::selectedPart(&box).grip, "Gövdesinden seçildi");
+        s.tap(a->x2, a->y2);
+        check(ShapeRepository::selectedPart(&box).grip, "Seçili çizginin ucuna dokununca yalnız uç seçilir");
+        s.sceneOk("Taşı tutamağı, uç ve daire");
+    }
+    {   // köşede bağlı üçgen: komşular izler, köşeler açılmaz; kutuyla seçilen hepsi birlikte
+        ShapeBox box; UiSession s(box, true);
+        s.pickShape(SHAPE_POLYLINE);
+        s.aimPlace(-50, 13); s.aimPlace(30, 47); s.aimPlace(21, -38); s.aimPlace(-49, 14);
+        s.setMode(SELECT);
+        s.aimPlace(-10, 30);
+        dragHandle(s, 0, -60, 9, 12);
+        check(worstCoincidentGap(box) < 1e-6, "Üçgenin kenarı taşınınca köşeler kapalı");
+        for (auto* sh : box.shapes) sh->clearSelection();
+        for (auto* sh : box.shapes) ShapeRepository::selectWholeShape(sh);
+        std::vector<double> xs; for (auto* sh : box.shapes) xs.push_back(sh->getIntersectionData().line.x1);
+        dragHandle(s, 0, -60, -14, 6);
+        bool all = true;
+        for (size_t i = 0; i < box.shapes.size(); ++i) all = all && near(box.shapes[i]->getIntersectionData().line.x1, xs[i] - 14);
+        check(all && worstCoincidentGap(box) < 1e-6, "Birden çok şekil birlikte kayar");
+        const std::string after = box.save();
+        box.undo(); s.u.r.onSceneReplaced(); s.frame(); box.redo(); s.u.r.onSceneReplaced(); s.frame();
+        check(box.save() == after, "Toplu taşımanın son karesi de geçmişte");
+        // Kare gecikirse birden çok hareket tek kareye düşer: hiçbiri kaybolmamalı (seçim parmağın gerisinde kalıyordu).
+        for (auto* sh : box.shapes) ShapeRepository::selectWholeShape(sh);      // geri al / ileri al seçimi bıraktı
+        const double was = box.shapes[0]->getIntersectionData().line.x1;
+        s.u.r.dragSelection(ACTION_DOWN, UiRig::sx(0), UiRig::sy(-60)); s.frame();
+        for (int i = 1; i <= 12; ++i) { s.u.r.dragSelection(ACTION_MOVE, UiRig::sx(2 * i), UiRig::sy(-60)); if (i % 4 == 0) s.frame(); }
+        s.u.r.dragSelection(ACTION_UP, UiRig::sx(24), UiRig::sy(-60)); s.frame();
+        check(near(box.shapes[0]->getIntersectionData().line.x1, was + 24), "Geciken karede toplu taşıma hareket kaybetmez");
+        s.sceneOk("Taşı tutamağı, üçgen");
+    }
+    {   // kesişim noktası taşımadan sonra yeni yerinde; kendisi taşınamaz
+        ShapeBox box; UiSession s(box);
+        Line* a = s.drawLine(-40, 0, 40, 0.5); s.drawLine(10, -30, 11, 30);
+        s.setMode(INTERSECTION); s.tap(-20, 0.1); s.tap(10.8, 20);
+        s.setMode(SELECT);
+        auto* p = dynamic_cast<Point*>(box.shapes.back());
+        check(p != nullptr, "Kesişim noktası oluştu"); if (!p) return;
+        s.aimPlace(p->x, p->y);
+        check(p->isSelected() && s.u.r.getSelectionBox(v) && ((int)v[0] & 1) == 0, "Kesişim noktasında taşı düğmesi yok");
+        s.aimPlace(-20, 0.1);
+        dragHandle(s, 0, -50, 0, 12);
+        p = dynamic_cast<Point*>(box.shapes.back());
+        check(p && near(p->y, a->y1 + (a->y2 - a->y1) * (p->x - a->x1) / (a->x2 - a->x1)) && p->y > 10, "Taşıma bitince kesişim noktası yeni yerinde");
+        for (auto* sh : box.shapes) if (dynamic_cast<Line*>(sh)) ShapeRepository::selectWholeShape(sh);
+        dragHandle(s, 0, -50, 7, -5);
+        p = dynamic_cast<Point*>(box.shapes.back());
+        check(p && near(p->y, a->y1 + (a->y2 - a->y1) * (p->x - a->x1) / (a->x2 - a->x1)), "Toplu taşımada da");
+        for (auto* sh : box.shapes) if (dynamic_cast<Line*>(sh)) ShapeRepository::selectWholeShape(sh);
+        const double wasX = a->x1, qx = a->x1 + 0.25 * (a->x2 - a->x1), qy = a->y1 + 0.25 * (a->y2 - a->y1);
+        s.drag(qx, qy, qx + 6, qy + 9);
+        p = dynamic_cast<Point*>(box.shapes.back());
+        check(near(a->x1, wasX + 6) && p && near(p->y, a->y1 + (a->y2 - a->y1) * (p->x - a->x1) / (a->x2 - a->x1)), "Parmakla toplu taşımada da");
+        s.sceneOk("Taşı tutamağı, kesişim");
+    }
+}
+
+static void test_finger_aim_interruptions() {
+    printf("test_finger_aim_interruptions\n");
+    ShapeBox box; UiSession s(box, true);
+    s.drawLine(-60, 40, 20, 70);
+    const std::string before = box.save();
+    s.pickShape(SHAPE_LINE);
+    s.aimPlace(21, 69);                       // öbür çizginin ucuna yakalanır
+    s.aim(DrawingManager::AIM_BEGIN, 50, 0); s.aimAbort();
+    check(s.u.r.drawing()->placedPoints() == 1, "Yakınlaştırma: çizginin başlangıcı kalır");
+    s.aimTap(20, 70);
+    check(s.u.r.drawing()->placedPoints() == 1 && countLines(box) == 1, "Aynı yere ikinci dokunuş şekli düşürmez");
+    s.aimPlace(63, 11);
+    check(countLines(box) == 2 && box.coincidentGroups.size() == 1, "Araya yakınlaştırma girse de uç çakışık olur");
+    s.sceneOk("Parmak modu, yakalama");
+    s.box.undo(); s.u.r.onSceneReplaced(); s.frame();
+    check(countLines(box) == 1, "Çizgi ve çakışığı tek geri alma adımı");
+    s.pickShape(SHAPE_RING); s.aimPlace(0, -40);
+    check(!s.u.r.isIdleForRecording(), "Yarım şekil varken kayıt parçası döndürülmez");
+    s.setMode(SELECT); s.frame();
+    check(box.save() == before && s.u.r.drawing()->placedPoints() == 0, "Yarım daire araçtan çıkınca iz bırakmaz");
+    // Kalem yolu değişmedi: parmak modunda başlanıp kalemle bitirilen çizgi yeni jest sayılır.
+    s.pickShape(SHAPE_LINE); s.aimPlace(-80, -60);
+    s.drag(-30, -63, 41, -88);
+    auto* l = dynamic_cast<Line*>(s.lastShape());
+    check(countLines(box) == 2 && l && std::fabs(l->x1 + 30) < 0.01, "Kalemle basıp sürüklemek eskisi gibi tek jest");
+}
+
 static void test_ui_construction_mode() {
     printf("test_ui_construction_mode\n");
     ShapeBox box; UiSession s(box);
@@ -341,6 +840,23 @@ static void test_ui_delete_constraint_by_icon() {
     check(anchor && countGc(box, GC_HORIZONTAL) == 0, "UI Kısıt Sil: ikona dokunuş Yatay'ı siler");
     check(s.mode == DELETE_CONSTRAINT, "UI Kısıt Sil: yapışkan");
     s.sceneOk("UI kısıt sil");
+}
+
+// Kısıtlama Sil ölçünün SAYISINA dokununca da siler (2026-12-22, alıştırmada görüldü: sayı çapadan 8 px'ten uzaktaydı).
+static void test_ui_delete_constraint_by_dimension_number() {
+    printf("test_ui_delete_constraint_by_dimension_number\n");
+    ShapeBox box; UiSession s(box);
+    if (!s.drawLine(-80, 25, 40, 25)) { check(false, "UI ölçü sil: çizgi yok"); return; }
+    s.setMode(LENGTH); s.tap(-20, 25); s.answer(120);
+    if (countGc(box, GC_LENGTH) != 1) { check(false, "UI ölçü sil: ölçü eklenemedi"); return; }
+    DimensionLabelLayout::Box lb;
+    const bool has = DimensionLabelLayout::labelBox(&box, box.geometricConstraints.back(), 1.0f, lb);
+    const float lx = (lb.minX + lb.maxX) / 2, ly = (lb.minY + lb.maxY) / 2;
+    s.setMode(DELETE_CONSTRAINT); s.tap(lx, ly + 40);
+    check(has && countGc(box, GC_LENGTH) == 1, "UI ölçü sil: uzağa dokunuş silmez");
+    s.setMode(DELETE_CONSTRAINT); s.tap(lx, ly);
+    check(countGc(box, GC_LENGTH) == 0 && box.shapes.size() == 1, "UI ölçü sil: sayıya dokunuş ölçüyü siler, çizgi kalır");
+    s.sceneOk("UI ölçü sil");
 }
 
 static void test_ui_dimension_label_edit_and_drag() {
@@ -1695,12 +2211,14 @@ static void test_angle_continues_past_180() {
     }
 }
 
+static const char* const kArcBetweenTwoLines = R"JS({"coincident":[{"members":[{"index":1,"type":"END_POINT"},{"index":2,"type":"END_POINT"}],"pin":"GRIP","rootSide":-1},{"members":[{"index":0,"type":"END_POINT"},{"index":2,"type":"START_POINT"}],"pin":"GRIP","rootSide":-1},{"members":[{"index":2,"type":"CENTER_POINT_ARC"}],"pin":"ORIGIN"}],"geometric":[{"axisRef":"AXIS_Y","gripA":"START_POINT","gripB":"START_POINT","index":0,"indexB":1,"type":"symmetric"},{"axisRef":"AXIS_Y","gripA":"END_POINT","gripB":"END_POINT","index":0,"indexB":1,"type":"symmetric"},{"axisRef":"GRIP","index":0,"indexB":1,"type":"angle","value":330.0},{"index":1,"type":"length","value":118.0},{"index":1,"indexB":0,"type":"equal_length"},{"axisRef":"GRIP","gripA":"START_POINT","gripB":"START_POINT","index":0,"indexB":1,"sideSign":-1.0,"type":"distance_h","value":90.0}],"intersections":[],"shapes":[{"b":0.699999988079071,"g":0.699999988079071,"isChamferEdge":false,"isConstruction":false,"r":0.699999988079071,"thickness":1.0,"type":"Line","x1":-45.0,"x2":-14.459352677902514,"y1":99.58396533489143,"y2":-14.395282167218618},{"b":0.699999988079071,"g":0.699999988079071,"isChamferEdge":false,"isConstruction":false,"r":0.699999988079071,"thickness":1.0,"type":"Line","x1":44.99999999999999,"x2":14.459352677902515,"y1":99.58396533489143,"y2":-14.395282167218614},{"b":0.699999988079071,"cx":-1.6008922703106276e-18,"cy":2.796419770054757e-23,"ex":14.459352677902517,"ey":-14.395282167218616,"g":0.699999988079071,"isConstruction":false,"r":0.699999988079071,"sx":-14.459352677902515,"sy":-14.395282167218618,"thickness":1.0,"type":"Arc"}]})JS";
+
 // KULLANICI 2026-12-20 (telefondaki çizim): yayın merkezi orijinde, uçları iki simetrik çizgiye bağlı; boy 118, açı 30, ağız 90.
 // Yarıçap ölçüsü yok → 1 serbestlik (çizgiler yukarı / aşağı kayar, yarıçap ve süpürme birlikte değişir). Çizim doğru olarak gri
 // ama HİÇBİR yerinden sürüklenemiyordu: sürükleme yay süpürmesini donuk tutuyordu (Shape::dragFreesArcSweeps).
 static void test_arc_sweep_is_the_only_freedom_drags() {
     printf("test_arc_sweep_is_the_only_freedom_drags\n");
-    const std::string js = R"JS({"coincident":[{"members":[{"index":1,"type":"END_POINT"},{"index":2,"type":"END_POINT"}],"pin":"GRIP","rootSide":-1},{"members":[{"index":0,"type":"END_POINT"},{"index":2,"type":"START_POINT"}],"pin":"GRIP","rootSide":-1},{"members":[{"index":2,"type":"CENTER_POINT_ARC"}],"pin":"ORIGIN"}],"geometric":[{"axisRef":"AXIS_Y","gripA":"START_POINT","gripB":"START_POINT","index":0,"indexB":1,"type":"symmetric"},{"axisRef":"AXIS_Y","gripA":"END_POINT","gripB":"END_POINT","index":0,"indexB":1,"type":"symmetric"},{"axisRef":"GRIP","index":0,"indexB":1,"type":"angle","value":330.0},{"index":1,"type":"length","value":118.0},{"index":1,"indexB":0,"type":"equal_length"},{"axisRef":"GRIP","gripA":"START_POINT","gripB":"START_POINT","index":0,"indexB":1,"sideSign":-1.0,"type":"distance_h","value":90.0}],"intersections":[],"shapes":[{"b":0.699999988079071,"g":0.699999988079071,"isChamferEdge":false,"isConstruction":false,"r":0.699999988079071,"thickness":1.0,"type":"Line","x1":-45.0,"x2":-14.459352677902514,"y1":99.58396533489143,"y2":-14.395282167218618},{"b":0.699999988079071,"g":0.699999988079071,"isChamferEdge":false,"isConstruction":false,"r":0.699999988079071,"thickness":1.0,"type":"Line","x1":44.99999999999999,"x2":14.459352677902515,"y1":99.58396533489143,"y2":-14.395282167218614},{"b":0.699999988079071,"cx":-1.6008922703106276e-18,"cy":2.796419770054757e-23,"ex":14.459352677902517,"ey":-14.395282167218616,"g":0.699999988079071,"isConstruction":false,"r":0.699999988079071,"sx":-14.459352677902515,"sy":-14.395282167218618,"thickness":1.0,"type":"Arc"}]})JS";
+    const std::string js = kArcBetweenTwoLines;
     // Tutulan yer (0 yay gövdesi, 1/2 çizgi gövdesi, 3/4 üst uç, 5/6 köşe) × yön.
     for (int where = 0; where < 7; ++where) for (double dy : {12.0, -12.0}) {
         ShapeBox box; check(box.load(js, true), "Sahne yüklenmeli"); UiSession s(box); s.frame();
@@ -1732,10 +2250,113 @@ static void test_arc_sweep_is_the_only_freedom_drags() {
     check(b->y2 == y0, "Yeşil çizim kıpırdamamalı");
 }
 
+// KULLANICI 2026-12-20/21: aynı çizimde yarıçap 20 → 10 "çelişiyor" diye reddediliyor (köşeler x = ±14.4594'te sabit, daha küçüğü
+// olamaz), 20 → 14.5 ise mümkün olduğu hâlde reddediliyordu; kabul edilen değerler de tam oturmuyordu (14.7 → 14.700052).
+// Ret artık girilebilecek sınırı söyler ve söylenen değer girilince kabul edilir.
+static void test_radius_edit_reaches_and_reports_limit() {
+    printf("test_radius_edit_reaches_and_reports_limit\n");
+    struct Budget { int old = DimensionalConstraints::continuationBudgetMs; ~Budget() { DimensionalConstraints::continuationBudgetMs = old; } } budget;
+    DimensionalConstraints::continuationBudgetMs = 60000;   // ASan / yüklü makinede süre sonucu değiştirmesin
+    const double x = 45.0 - 118.0 * std::sin(15.0 * M_PI / 180.0);   // köşenin sabit x'i = en küçük yarıçap
+    for (double from : {0.0, 14.46, 14.5, 20.0, 200.0}) for (double to : {3.0, 10.0, 14.45, 14.46, 14.5, 14.7, 16.0}) {
+        const std::string tag = "R" + std::to_string(from) + " -> " + std::to_string(to);
+        ShapeBox box; check(box.load(kArcBetweenTwoLines, true), "Sahne yüklenmeli"); UiSession s(box); s.frame();
+        auto* arc = dynamic_cast<Arc*>(box.shapes[2]); auto* b = dynamic_cast<Line*>(box.shapes[1]);
+        if (from > 0) check(DimensionalConstraints::addRadius(&box, arc, from), tag + ": ilk yarıçap");
+        const double r0 = arc->getRadius(), y0 = b->y2; const size_t n0 = box.geometricConstraints.size();
+        const bool ok = DimensionalConstraints::addRadius(&box, arc, to);
+        const std::string w = box.consumeConstraintWarning();
+        if (to < x) {
+            check(!ok && w.find("en az 14.46 ") != std::string::npos, tag + ": sınır söylenmeli, '" + w + "'");
+            check(arc->getRadius() == r0 && b->y2 == y0 && box.geometricConstraints.size() == n0, tag + ": ret hiçbir şeyi değiştirmemeli");
+            if (to == 10.0) check(DimensionalConstraints::addRadius(&box, arc, 14.46), tag + ": söylenen değer girilince kabul edilmeli");
+        } else {
+            check(ok && w.empty(), tag + ": mümkün, kabul edilmeli '" + w + "'");
+            check(std::fabs(arc->getRadius() - to) < 1e-6 && std::fabs(b->y2 + std::sqrt(to * to - x * x)) < 1e-5, tag + ": tam değer, " + std::to_string(arc->getRadius()));
+        }
+        check(s.sceneOk(tag), tag + ": sahne tutarlı");
+    }
+    // Çok büyük yarıçap (kullanıcı 900 denedi): 900 doğru; ~1446'dan sonrası (açıklık < 1.15°) şekli ters çevirmemeli, sınır aynı olmalı.
+    for (double to : {900.0, 2000.0, 2515.0, 5000.0, 10000.0}) {
+        const std::string tag = "büyük R " + std::to_string(to);
+        ShapeBox big; check(big.load(kArcBetweenTwoLines, true), "Sahne yüklenmeli");
+        auto* arc = dynamic_cast<Arc*>(big.shapes[2]); auto* b = dynamic_cast<Line*>(big.shapes[1]);
+        check(DimensionalConstraints::addRadius(&big, arc, 20), tag + ": R20");
+        const bool ok = DimensionalConstraints::addRadius(&big, arc, to);
+        const std::string w = big.consumeConstraintWarning();
+        if (to == 900.0) check(ok && std::fabs(b->y2 + std::sqrt(to * to - x * x)) < 1e-3, tag + ": kuram, y " + std::to_string(b->y2));
+        else check(!ok && w.find("en çok 144") != std::string::npos && b->y2 < 0 && std::fabs(arc->getRadius() - 20) < 1e-9, tag + ": '" + w + "'");
+    }
+    // Üst ve alt sınır: merkezi orijinde daire, (50, 0)'dan çıkan 30'luk çizginin ucu daire üzerinde → R 20 … 80.
+    for (double to : {10.0, 90.0, 79.9, 20.1}) {
+        const std::string tag = "daire R -> " + std::to_string(to);
+        ShapeBox box; UiSession s(box);
+        Ring* c = s.drawCircle(0, 0, 40); Line* l = s.drawLine(50, 0, 32, 24);
+        check(DimensionalConstraints::addFixedPoint(&box, c, CENTER_POINT_RING, 0, 0) && DimensionalConstraints::addFixedPoint(&box, l, START_POINT, 50, 0) &&
+              DimensionalConstraints::addLength(&box, l, 30) && box.addPointOnShape(l, END_POINT, c) &&
+              DimensionalConstraints::addRadius(&box, c, 40), tag + ": kurulum");
+        box.consumeConstraintWarning();
+        const bool ok = DimensionalConstraints::addRadius(&box, c, to);
+        const std::string w = box.consumeConstraintWarning();
+        if (to == 10.0) check(!ok && w.find("en az 20.0") != std::string::npos, tag + ": '" + w + "'");
+        else if (to == 90.0) check(!ok && (w.find("en çok 80.00") != std::string::npos || w.find("en çok 79.9") != std::string::npos), tag + ": '" + w + "'");
+        else check(ok && std::fabs(c->radius - to) < 1e-6, tag + ": kabul edilmeli, " + std::to_string(c->radius) + " '" + w + "'");
+    }
+    // Süre biterse kesin sınır iddia edilmez.
+    {
+        ShapeBox tb; check(tb.load(kArcBetweenTwoLines, true), "Sahne yüklenmeli");
+        check(DimensionalConstraints::addRadius(&tb, tb.shapes[2], 20), "R20");
+        DimensionalConstraints::continuationBudgetMs = 1;
+        check(!DimensionalConstraints::addRadius(&tb, tb.shapes[2], 10), "Süre dolmalı");
+        const std::string w = tb.consumeConstraintWarning();
+        check(w.find("en az") == std::string::npos && w.find("çelişiyor") == std::string::npos, "Süre dolunca kesin sınır söylenmez: '" + w + "'");
+        DimensionalConstraints::continuationBudgetMs = 60000;
+    }
+    // Başka ölçünün kilitlediği yarıçapın sınırı yoktur: genel uyarı kalır.
+    ShapeBox box; UiSession s(box);
+    Ring* p = s.drawCircle(-40, 0, 20); Ring* q = s.drawCircle(40, 0, 20);
+    check(GeometricConstraints::addEqualRadius(&box, p, q) && DimensionalConstraints::addRadius(&box, p, 20), "kilit kurulumu");
+    check(!DimensionalConstraints::addRadius(&box, q, 15) && box.consumeConstraintWarning().find("çelişiyor") != std::string::npos, "Kilitli yarıçap: genel uyarı");
+}
+
+// KULLANICI 2026-12-21 (Oppo): aynı çizimde Açı aracıyla yaya 20° verilince "1.1754 birimlik sapma" uyarısı çıkıyor, çizim bozuk ama
+// yeşil kalıyordu: yay açısı yolu sonucu koşulsuz kabul ediyordu. Köşeler x = ±14.4594'te sabit → R = x / sin(açı / 2).
+static void test_arc_angle_reaches_target_or_is_refused() {
+    printf("test_arc_angle_reaches_target_or_is_refused\n");
+    const double x = 45.0 - 118.0 * std::sin(15.0 * M_PI / 180.0);
+    struct Budget { int old = DimensionalConstraints::continuationBudgetMs; ~Budget() { DimensionalConstraints::continuationBudgetMs = old; } } budget;
+    DimensionalConstraints::continuationBudgetMs = 60000;
+    for (double deg : {1.0, 20.0, 45.0, 120.0, 179.0, 180.0, 200.0, 340.0}) {
+        const std::string tag = "yay açısı " + std::to_string(deg);
+        ShapeBox box; check(box.load(kArcBetweenTwoLines, true), "Sahne yüklenmeli"); UiSession s(box); s.frame();
+        auto* arc = dynamic_cast<Arc*>(box.shapes[2]); auto* b = dynamic_cast<Line*>(box.shapes[1]);
+        const double r0 = arc->getRadius(), y0 = b->y2; const size_t n0 = box.geometricConstraints.size();
+        const bool ok = box.addAngle(arc, nullptr, CMC_GRIP, deg);
+        const std::string w = box.consumeConstraintWarning();
+        if (deg > 10) {
+            check(ok && w.empty(), tag + ": mümkün, uyarısız kabul edilmeli '" + w + "'");
+            check(std::fabs(arc->getSweepAngle() * 180 / M_PI - deg) < 1e-5 && std::fabs(arc->getRadius() - x / std::sin(deg * M_PI / 360)) < 1e-4, tag + ": kuram, R " + std::to_string(arc->getRadius()));
+        } else if (!ok) {   // R 1657 gerekir: ulaşılamazsa hiçbir şey değişmez
+            check(!w.empty() && arc->getRadius() == r0 && b->y2 == y0 && box.geometricConstraints.size() == n0, tag + ": ret çizimi değiştirmemeli");
+        }
+        check(ConstraintSolver::isSubgraphConsistent(&box, arc) && s.sceneOk(tag), tag + ": sahne tutarlı");
+    }
+}
+
 void register_ui_modes() {
     RUN(test_fuzz_found_point_on_shape_group_premove_plateau);
     RUN(test_delete_edge_keeps_corner_distance);
     RUN(test_ui_draw_line_rect_circle);
+    RUN(test_constraints_auto_hide);
+    RUN(test_aim_target_matches_tools);
+    RUN(test_aim_trim_lights_removed_piece);
+    RUN(test_aim_picks_short_line);
+    RUN(test_finger_aim_every_shape);
+    RUN(test_finger_aim_arc);
+    RUN(test_finger_aim_polyline);
+    RUN(test_finger_aim_interruptions);
+    RUN(test_symbol_under_number);
+    RUN(test_selection_handle);
     RUN(test_ui_construction_mode);
     RUN(test_ui_empty_canvas_touch_keeps_selection);
     RUN(test_ui_still_press_adds_no_undo_step);
@@ -1750,6 +2371,7 @@ void register_ui_modes() {
     RUN(test_ui_mirror_and_symmetric);
     RUN(test_ui_array_rotate_scale);
     RUN(test_ui_delete_constraint_by_icon);
+    RUN(test_ui_delete_constraint_by_dimension_number);
     RUN(test_ui_dimension_label_edit_and_drag);
     RUN(test_ui_box_select_and_delete);
     RUN(test_ui_rotate_scale_pivot_on_own_grip);
@@ -1792,4 +2414,6 @@ void register_ui_modes() {
     RUN(test_detached_lines_angle_keeps_measured_ends);
     RUN(test_angle_continues_past_180);
     RUN(test_arc_sweep_is_the_only_freedom_drags);
+    RUN(test_radius_edit_reaches_and_reports_limit);
+    RUN(test_arc_angle_reaches_target_or_is_refused);
 }

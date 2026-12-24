@@ -1,3 +1,4 @@
+#include "../constraints/ConstraintVisibility.h"
 #include "SessionRecorder.h"
 #include "../ShapeBox.h"
 #include "../core/GLES_Renderer.h"
@@ -113,6 +114,8 @@ void writeHeader(ShapeBox* box, GLESRenderer* r, bool withState) {
     snprintf(buf, sizeof buf, "SET %d %d %d %d %d %d", g_settings.snap, g_settings.pointSnap, g_settings.angleSnap,
              g_settings.grid, g_settings.ortho, g_settings.showCons); writeLine(buf);
     if (g_settings.consMode) writeLine("CONSMODE 1");   // yalnız açıkken: eski oynatıcılar başlığı tanısın
+    g_settings.consView = constraint_view::mode;        // tek göz düğmesi native'de değiştirmiş olabilir
+    if (g_settings.consView != constraint_view::CUSTOM) { snprintf(buf, sizeof buf, "CVIEW %d", g_settings.consView); writeLine(buf); }
     snprintf(buf, sizeof buf, "MODE %d", g_settings.mode); writeLine(buf);
     snprintf(buf, sizeof buf, "SHAPE %d", g_settings.drawShape); writeLine(buf);
     snprintf(buf, sizeof buf, "SIDES %d", g_settings.sides); writeLine(buf);

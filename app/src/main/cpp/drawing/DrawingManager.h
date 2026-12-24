@@ -29,6 +29,14 @@ public:
     ~DrawingManager() = default;
 
     void handleDrawTouch(int action, float worldX, float worldY, float thickness, float zoomLevel);
+    // PARMAK MODU (2026-12-23, kullanıcı: çizim parmağın altında kalıyor). Artı işareti parmağın ÜSTÜNDE durur, kaydırılarak
+    // nişan alınır, nokta parmak KALKINCA konur; şekil bitene dek noktalar tek tek eklenir (çizgi 2, yay 3 dokunuş).
+    // (x, y) artının ucudur; parmaktan ne kadar yukarıda olduğuna ve kısa dokunuşa Kotlin karar verir (FingerAim.kt),
+    // burada ve oturum kaydında yalnız sonuç vardır. Araçlar aynı iniş/hareket/kalkış yolundan sürülür.
+    enum AimPhase { AIM_BEGIN = 0, AIM_MOVE = 1, AIM_PLACE = 2, AIM_ABORT = 3, AIM_TAP = 4 };   // TAP: nişansız kısa dokunuş
+    void aim(int phase, float worldX, float worldY, float thickness, float zoomLevel);
+    void endAimFlow() { aiming = aimFlow = false; }     // kalemle / kalem modunda dokunuldu
+    int placedPoints() const { return activeTool ? activeTool->placedPoints() : 0; }
     // İkinci bir parmak indiğinde (pinch-zoom başlangıcı) yarım kalmış tek-parmak
     // çizimi TAMAMEN iptal eder — hiçbir şekil oluşturulmaz, sonraki POINTER_UP/UP
     // olayı bunu yanlışlıkla "bırakma" sanıp yarım/dejenere bir şekil eklemesin diye.
@@ -36,6 +44,8 @@ public:
     // Sahne toptan yeniden kuruldu: TÜM araçlar (yalnızca etkin olan değil — araç
     // değiştirmek çoklu çizgi zincirini bitirmiyor) şekil işaretçilerini bırakır.
     void onSceneReplaced();
+    // Çizim modundan çıkıldı: yarım şekil (çoklu çizgide zincir) biter, çizilmiş parçalar kalır.
+    void abandonShape();
     void drawPreview(GLuint shaderProgram);
     void setDrawShape(DrawShape shape);
     void setPolygonSides(int sides);
@@ -44,6 +54,8 @@ public:
     // Oturum kaydı döndürmesi: hiçbir araçta yarım şekil, kuyrukta dokunuş, bekleyen snap hedefi yok
     // (çoklu çizgi zinciri araç değişince de sürdüğü için TÜM araçlara bakılır).
     bool idleForRecording() const;
+    // Birden çok jestlik çizimin ortasında mı: yayın merkezi kondu ya da çoklu çizgi zinciri sürüyor (alıştırma kartları sorar).
+    bool sequenceActive() const { return arcTool.continuesGesture() || polylineTool.chainActive(); }
     // Çoklu çizgide jestler arasında taşınan kesinleşmiş yakalamalar (zincir bitse de bir sonraki jeste kalır): döndürülen
     // kayıt parçasının başlığına yazılır, oynatıcı geri yükler (storage/SessionRecorder DCS / DCO satırları).
     const std::vector<ShapeRepository::SnapTarget>& carriedSnaps() const { return committedSnaps; }
@@ -92,6 +104,12 @@ private:
     bool previewWillBeGrip() const;
 
     void drawSnapIndicator(GLuint shaderProgram);
+
+    void refreshSnapTargets();
+    bool aiming = false;       // artı ekranda
+    bool aimFlow = false;      // yarım şekil parmak moduyla kuruluyor: konan noktanın işareti çizilir
+    double aimX = 0.0, aimY = 0.0;
+    void drawAim(GLuint shaderProgram);
 };
 
 #endif

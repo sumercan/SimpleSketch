@@ -58,6 +58,7 @@ class GLESRenderer {
     // Dokunma modu işleyicileri (core/ModeDispatcher) renderer'ın mod/pending
     // state'ini doğrudan okuyup yazar; bu state dışarıya açılmasın diye friend.
     friend class ModeDispatcher;
+    friend struct AimTargetProbe;      // test_ui_modes.cpp: parlayan ile seçilen aynı mı
 
 public:
     explicit GLESRenderer(AAssetManager* asset, ShapeBox* sBox);
@@ -73,6 +74,11 @@ public:
     // yarım kalmış tek-parmak çizim/taşıma/kaydırma jestini iptal eder — pinch'in
     // ardından gelen POINTER_UP/UP olayı bunu yanlışlıkla "bırakma" sanıp yanlış/
     // dejenere bir şekil eklemesin ya da bir şekli yanlış yere taşımasın diye.
+    // Parmak modunda çizim: DrawingManager::AimPhase; (x, y) artının ekrandaki yeri. Araçlarda nişan alma da buradan (SELECT, BOX_SELECT hariç).
+    void aimTouch(int phase, float x, float y);
+    void dragSelection(int action, float x, float y);
+    /** Seçimin ekrandaki kutusu (piksel): [0] = 1 taşınabilir | 2 silinebilir | 4 parmakla sürükleniyor; [1..4] sol, üst, sağ, alt. */
+    bool getSelectionBox(double out[5]) const;
     void cancelActiveGesture();
     // İki parmakla dokunma (double-tap gibi): seçili tüm şekilleri ve eksen/orijin
     // seçimini temizler. setMode() zaten SELECT'e geçerken bunu yapıyor ama zaten
@@ -131,6 +137,7 @@ public:
     bool getLastTouchWasMiss() const { return lastTouchWasMiss; }
     // SELECT modunda parmak GERÇEKTEN boş alana mı indi (şekil / eksen / orijin değil → görünüm kaydırma)?
     bool isTouchOnEmptyCanvas() const;
+    bool isDraggingGrip() const;     // SELECT: tek bir uç / merkez / nokta tutuluyor (gövde, çoklu taşıma değil)
     void setSnapEnabled(bool enabled)   { drawingManager->snapManager.setEnabled(enabled); }
     void setSnapTypes(bool ps, bool as) { drawingManager->snapManager.setPointSnap(ps);
                                           drawingManager->snapManager.setAngleSnap(as); }
@@ -463,6 +470,16 @@ private:
     void drawBoxSelectPreview();
 
     bool lastTouchWasMiss = false;
+
+    // Parmak modunda araçlarla nişan alma (aimTouch). Parmak ucu kalın olduğundan dokunuş geniş alanda arar ve uçlar
+    // gövdeden önce gelir: kısa çizginin gövdesi hiç seçilemez. Artı kesin bir nokta, alan yarıya iner.
+    static constexpr float kAimPickScale = 0.5f;
+    float pickScale = 1.0f;        // son dokunuşun arama alanı (Kırp / Uzat hedefi karede yeniden arar, orada da geçerli)
+    bool pickAiming = false, aimPlacing = false;
+    float aimWorldX = 0.0f, aimWorldY = 0.0f;
+    void aimSelect(int phase, float x, float y);
+    float handleShiftX = 0.f, handleShiftY = 0.f;   // tutulan nokta − parmak (dünya)
+    void drawPickAim();
 
     PendingUpdate nextUpdate;
     // Kutu Seçimi'nin toplu taşıması: dokunma thread'i (InputHandler) SADECE deltayı

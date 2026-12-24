@@ -20,6 +20,7 @@ void glDrawArrays(GLenum, GLint, GLsizei) {}
 GLint glGetUniformLocation(GLuint, const GLchar*) { return -1; }
 void glUniform1i(GLint, GLint) {}
 void glUniform1f(GLint, GLfloat) {}
+void glUniform2f(GLint, GLfloat, GLfloat) {}
 void glUniformMatrix4fv(GLint, GLsizei, GLboolean, const GLfloat*) {}
 void glUseProgram(GLuint) {}
 void glClear(GLuint) {}

@@ -6,6 +6,10 @@
 
 class Text7SegmentRenderer {
 public:
+    // Ölçü / kısıt çizgisinin dünya birimi cinsinden kalınlığı; render() her karede yazar.
+    static float& strokeWidth() { static float w = 0.0f; return w; }
+    // Verilen doğru parçalarını (köşe çiftleri, 8 float) strokeWidth kalınlığında dikdörtgen olarak çizer. GL_LINES
+    // DEĞİL: onun kalınlığı 1 pikselde kalıyordu, telefonda ölçüler zor okunuyordu (kullanıcı, 2026-12-22).
     static void drawTempLines(const float* verts, int vertCount, int floatsPerVertex = 8);
     static void drawDigit(char c, float originX, float originY, float w, float h,
                           float r, float g, float b);

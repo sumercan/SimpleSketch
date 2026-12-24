@@ -10,12 +10,13 @@ import android.widget.TextView
 
 /**
  * Boş tuvale BASILI TUTUNCA açılan küçük menü (1.2.0, kullanıcı isteği 2026-12-17; eskiden ≡ menüsündeydi):
- * Geri Al, İleri Al ve seçili şekil varsa Seçileni Sil. Geri / İleri menüyü KAPATMAZ (art arda basılabilsin).
+ * Geri Al, İleri Al ve Seç (artıyla seçme, 2026-12-23; silme seçilinin yanındaki çöp kutusunda: [SelectionButtons]).
+ * Geri / İleri menüyü KAPATMAZ (art arda basılabilsin).
  * Dışarı dokunmak ya da geri tuşu kapatır; o dokunuş tuvale geçmez.
  */
 internal object EditPopup {
     /** [state]: NativeLib.getEditState; [run] komutu çalıştırır, bitince verilen işlevi arayüz iş parçacığında çağırır. */
-    fun show(anchor: View, x: Float, y: Float, state: () -> Int, run: (command: Int, done: () -> Unit) -> Unit): PopupWindow {
+    fun show(anchor: View, x: Float, y: Float, canSelect: Boolean, state: () -> Int, run: (command: Int, done: () -> Unit) -> Unit): PopupWindow {
         val ctx = anchor.context
         val dp = ctx.resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
@@ -44,17 +45,17 @@ internal object EditPopup {
         }
         val undo = button(R.drawable.ic_undo, R.string.menu_undo, R.color.sketch_text)
         val redo = button(R.drawable.ic_redo, R.string.menu_redo, R.color.sketch_text)
-        val delete = button(R.drawable.ic_trash, R.string.menu_delete_selected, R.color.sketch_danger)
+        val select = button(R.drawable.ic_select, R.string.menu_select, R.color.sketch_text)
         fun refresh() {
             val s = state()
             undo.isEnabled = s and 1 != 0; redo.isEnabled = s and 2 != 0
             for (b in listOf(undo, redo)) b.alpha = if (b.isEnabled) 1f else 0.35f
-            delete.visibility = if (s and 4 != 0) View.VISIBLE else View.GONE
         }
         refresh()
         undo.setOnClickListener { run(R.string.menu_undo, ::refresh) }
         redo.setOnClickListener { run(R.string.menu_redo, ::refresh) }
-        delete.setOnClickListener { popup.dismiss(); run(R.string.menu_delete_selected) {} }
+        select.visibility = if (canSelect) View.VISIBLE else View.GONE
+        select.setOnClickListener { popup.dismiss(); run(R.string.menu_select) {} }
 
         // Parmağın üstünde, ortalı; ekran kenarından taşmaz. Üstte yer yoksa altına.
         row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)

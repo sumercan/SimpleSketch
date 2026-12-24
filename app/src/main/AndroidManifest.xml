@@ -41,6 +41,25 @@
             android:exported="false"
             android:theme="@style/Theme.SimpleSketch.NoActionBar"/>
 
+        <activity
+            android:name=".SettingsActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:label="@string/menu_settings"
+            android:theme="@style/Theme.SimpleSketch.Picker"/>
+
+        <activity
+            android:name=".LessonsActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:theme="@style/Theme.SimpleSketch.Picker"/>
+
+        <activity
+            android:name=".WelcomeActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:theme="@style/Theme.SimpleSketch.Picker"/>
+
         <!-- Uygulama içi dil seçimi (AppCompatDelegate.setApplicationLocales) Android 12 ve altında
              kendiliğinden saklansın; 13+ sistem saklar. -->
         <service

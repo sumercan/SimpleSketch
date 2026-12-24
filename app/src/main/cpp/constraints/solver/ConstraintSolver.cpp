@@ -681,6 +681,17 @@ void ConstraintSolver::buildJacobianColoring(const ConstraintSystem& sys,
 // değiştirdi (ölçüldü: metamorfik tohum 170 yeni ayrışma) ve her işlemde onlarca ek çözüm koşturdu.
 int ConstraintSolver::sCentralJacobianDepth = 0;
 
+// Yarıçap sıfıra, süpürme 0'a (yay yok olur) ya da 2π'ye (tam daireye kapanır) varmasın — bkz. kMinArcSweep. Tam daireye dönen
+// yayın kanal sayısı 5'ten 3'e iner; ret yolundaki restoreSubgraph anlık görüntüyü yanlış şekillere dağıtıyordu (2026-12-21).
+static void clampCircleChannels(const ConstraintSystem& sys, std::vector<double>& x) {
+    for (const auto& kv : sys.indexOf) {
+        double& v = x[kv.second];
+        if (kv.first.second == 2 && ConstraintSolver::isCircleLike(kv.first.first) && v < 1e-3) v = 1e-3;
+        if (kv.first.second == 4)
+            v = std::min(std::max(v, ConstraintSolver::kMinArcSweep + 0.0), 2.0 * M_PI - ConstraintSolver::kMinArcSweep);
+    }
+}
+
 double ConstraintSolver::solveConstraints(ShapeBox* box, Shape* anchor,
                                           Shape* fixedShape, bool wholeShapeFixed, ShapeType fixedPart,
                                           ConstraintSystem& sys, bool dragging,
@@ -924,17 +935,7 @@ double ConstraintSolver::solveConstraints(ShapeBox* box, Shape* anchor,
 
             std::vector<double> xTry = sys.x;
             for (size_t i = 0; i < n; ++i) xTry[i] += delta[i];
-            for (const auto& kv : sys.indexOf) {
-                if (kv.first.second == 2 && isCircleLike(kv.first.first) && xTry[kv.second] < 1e-3)
-                    xTry[kv.second] = 1e-3;
-                // Süpürme kanalı: yayı yok edecek (0) ya da tam daireye kapatacak (2π)
-                // değerlere gitmesin — bkz. kMinArcSweep.
-                if (kv.first.second == 4) {
-                    double& sw = xTry[kv.second];
-                    if (sw < kMinArcSweep)                    sw = kMinArcSweep;
-                    if (sw > 2.0 * M_PI - kMinArcSweep)       sw = 2.0 * M_PI - kMinArcSweep;
-                }
-            }
+            clampCircleChannels(sys, xTry);
 
             std::vector<double> Ftry;
             evalResiduals(box, sys, xTry, Ftry);
@@ -1398,10 +1399,45 @@ static double hardResidualL2(ShapeBox* box, const ConstraintSystem& sys, const s
     for (size_t i = 0; i < F.size(); ++i) if (i >= soft.size() || !soft[i]) s2 += F[i] * F[i];
     return std::sqrt(s2);
 }
-static double gaussNewtonPolish(ShapeBox* box, Shape* anchor, bool freeSweeps, double span, int maxIters = 4) {
+static double gaussNewtonPolish(ShapeBox* box, Shape* anchor, bool freeSweeps, double span, int maxIters = 4,
+                                 double maxStepRatio = 1e-3) {
     static const bool off = getenv("SS_NOGNPOLISH") != nullptr;   // ölçüm anahtarı (SS_NOCONTGUARD gibi)
     if (off) return -1.0;
     double cur = -1.0;
+    // BEKLETİLEN ADIM (2026-12-24, fuzz tohum 63 adım 37, Sabit Nokta): tam adım artığı önce BÜYÜTÜP (2.3e-4 → 1.4e-3, dönmenin
+    // ikinci mertebesi) sonrakinde 4e-6'ya indiriyordu; "ilk adımda yarıya inmeli" kuralı onu eliyor, sahne 2.3e-4'te kalıyordu.
+    // Doğrusal hesap artığın giderilebildiğini söylüyorsa adım geçici uygulanır; kWatch adımda baştakinin yarısının altına
+    // inmezse ya da toplam kayma sınırı aşarsa baştaki geometri aynen geri gelir.
+    // KALDIRAÇ: aynı sahnede 0.06'lık üçgen 178'lik çizginin açısını veriyor; 2.3e-4 artık uzak uçta 0.64 birim yanlış demekti,
+    // düzeltme de açıklığın 1e-3'ünü aşıyordu. Yalnız çizgi/noktadan oluşan parçada (yay kökü, teğet tarafı yok) bekletilen
+    // adım 1e-2'ye kadar gidebilir; hiçbir çizgi ters dönmemeli.
+    constexpr int kWatch = 3;
+    constexpr double kLeverStepRatio = 1e-2;
+    const double unit = span > 0.0 ? span : 1.0;
+    std::vector<Shape*> watchShapes;
+    std::vector<double> watchGeom;
+    double watchFrom = -1.0, watchMoved = 0.0;
+    int watchLeft = 0;
+    auto directions = [](const std::vector<Shape*>& shapes) {
+        std::vector<std::pair<double, double>> v;
+        for (Shape* sh : shapes) {
+            const IntersectionData q = sh->getIntersectionData();
+            if (q.category == CAT_LINE) v.push_back({q.line.x2 - q.line.x1, q.line.y2 - q.line.y1});
+        }
+        return v;
+    };
+    std::vector<std::pair<double, double>> watchDirs;
+    auto turnedOver = [&]() {
+        const auto now = directions(watchShapes);
+        for (size_t i = 0; i < now.size() && i < watchDirs.size(); ++i)
+            if (now[i].first * watchDirs[i].first + now[i].second * watchDirs[i].second < 0.0) return true;
+        return false;
+    };
+    auto giveUp = [&]() {
+        if (watchFrom < 0.0) return;
+        restoreSubgraphPublic(watchShapes, watchGeom);
+        cur = watchFrom; watchFrom = -1.0;
+    };
     for (int it = 0; it < maxIters; ++it) {
         ConstraintSystem sys;
         ConstraintSolver::buildUnknownVector(box, anchor, nullptr, false, NONE, sys, freeSweeps);
@@ -1465,14 +1501,59 @@ static double gaussNewtonPolish(ShapeBox* box, Shape* anchor, bool freeSweeps, d
             if (!ConstraintSolver::solveLinearSystemN(A, rhs, d)) break;
         }
         double dmax = 0.0; for (double v : d) dmax = std::max(dmax, std::fabs(v));
-        if (!(dmax <= 1e-3 * (span > 0.0 ? span : 1.0))) break;   // küçük düzeltme değil: dokunma
-        std::vector<double> x1 = sys.x; for (size_t j = 0; j < n; ++j) x1[j] += d[j];
-        const double next = hardResidualL2(box, sys, x1);
-        if (!(next < 0.5 * cur)) break;
+        bool lever = false;
+        if (watchFrom >= 0.0) {
+            if (!((watchMoved += dmax) <= kLeverStepRatio * unit)) break;
+        } else if (!(dmax <= maxStepRatio * unit)) {                      // küçük düzeltme değil
+            if (maxStepRatio > 1e-3 || !(dmax <= 0.5 * kLeverStepRatio * unit)) break;
+            for (Shape* sh : sys.subgraphShapes) {
+                const int c = sh->getIntersectionData().category;
+                if (c == CAT_ARC || c == CAT_RING || c == CAT_ELLIPSE) return cur;
+            }
+            lever = true;
+        }
+        // Geniş payda (çift köke yakın köşe) tam adım hedefi aşabilir: adım yarılanır, yeterli azalma ararken (Armijo).
+        const bool wide = maxStepRatio > 1e-3;
+        std::vector<double> x1;
+        double next = 0.0, alpha = 1.0;
+        bool accepted = false;
+        for (int half = 0; half < (wide ? 6 : 1) && !accepted; ++half, alpha *= 0.5) {
+            x1 = sys.x; for (size_t j = 0; j < n; ++j) x1[j] += alpha * d[j];
+            clampCircleChannels(sys, x1);
+            next = hardResidualL2(box, sys, x1);
+            accepted = next < (wide ? 1.0 - 0.25 * alpha : 0.5) * cur;
+        }
+        if (watchFrom >= 0.0) {                          // bekletilen adım sürüyor: ölçüt BAŞTAKİ artık
+            const bool won = next < 0.5 * watchFrom;
+            if (!won && --watchLeft <= 0) break;
+            sys.x = x1;
+            ConstraintSolver::commitConstraintSystem(sys);
+            cur = next;
+            if (won) { if (turnedOver()) break; watchFrom = -1.0; }
+            continue;
+        }
+        if (!accepted || lever) {
+            // Azalıyor ama yarıya inmiyorsa (çift kök: her adım ~yarı) eskisi gibi dur; çağıran öteki yolu denesin (tohum 27).
+            if (wide || !std::isfinite(next) || (!lever && next < cur)) break;
+            double lin2 = 0.0;                           // |J d + F|: doğrusal mertebede giderilemeyen pay
+            for (size_t i = 0; i < m; ++i) {
+                if (i < soft.size() && soft[i]) continue;
+                double v = F0[i];
+                for (const auto& a : rowNZ[i]) v += a.second * d[a.first];
+                lin2 += v * v;
+            }
+            if (std::sqrt(lin2) > 0.3 * cur) break;      // gerçek çelişki ya da kötü adım: dokunma
+            watchShapes = sys.subgraphShapes;
+            watchGeom = snapshotSubgraphPublic(watchShapes);
+            watchDirs = directions(watchShapes);
+            watchFrom = cur; watchMoved = dmax; watchLeft = kWatch;
+            maxIters = std::max(maxIters, it + 1 + kWatch + 2);
+        }
         sys.x = x1;
         ConstraintSolver::commitConstraintSystem(sys);
         cur = next;
     }
+    giveUp();
     return cur;
 }
 
@@ -2327,6 +2408,7 @@ double ConstraintSolver::recalculateAll(ShapeBox* box) {
         const std::vector<double> geomBefore = snapshotSubgraph(comp);
         double best = converge(/*freeArcSweeps=*/false);
         double nearTangentGap = 0.0;
+        bool usedFreeSweeps = false;
         settleNearTangentJoints(box, comp, span, best, [&](bool freeSweeps) { return converge(freeSweeps); },
                                 nearTangentGap);   // bkz. settleNearTangentJoints
 
@@ -2352,6 +2434,7 @@ double ConstraintSolver::recalculateAll(ShapeBox* box) {
             const double freed = converge(/*freeArcSweeps=*/true);
             if (freed < frozenBest) {
                 best = freed;
+                usedFreeSweeps = true;
             } else {
                 restoreSubgraph(comp, frozenGeom);
                 best = frozenBest;
@@ -2375,7 +2458,25 @@ double ConstraintSolver::recalculateAll(ShapeBox* box) {
         // Plato: LM sönüm tabanının ezdiği kötü koşullu yönler (bkz. gaussNewtonPolish). Yalnız küçük, iyileştiren adımlar.
         // Yalnız donuk süpürme modeli (dosyaya yazılan model; serbest süpürmeyle cilalama oturum ↔ yeniden yükleme kayması
         // verdi: tohum 11 adım 26, 3.3e-4). best (uyarı kararı) değişmez — bkz. solveAndCommitOrReject'teki not.
-        if (best > kPolishRatio * (span > 0.0 ? span : 1.0)) gaussNewtonPolish(box, seed, false, span);
+        // İstisna (2026-12-21): sonucu ZATEN serbest süpürme verdiyse donuk cilalama hiçbir şeyi iyileştiremez (yarıçap ölçülü,
+        // merkezi sabit, iki ucu çizgide yay: R değişince süpürme değişmek zorunda). R14.7 yerine 14.700052 kalıyor, R14.5
+        // (en küçük mümkün 14.459) tutarlılık sınırını aşıp yanlış reddediliyordu.
+        // Orada adım payı da 10 kat geniş: köşe çift köke yaklaşınca LM yerinde sayıyor, kalan düzeltme (0.2) 1e-3 × açıklığı
+        // (0.15) aşıp geçerli hedefler reddediliyor, adımlı yaklaşma 48 denemeye çıkıyordu (şimdi ~22).
+        // Geniş adım köşeyi teğetin öbür yanına (kaydedilen rootSide'ın tersine) geçirdiyse geri alınır, dar payla cilalanır.
+        if (best > kPolishRatio * (span > 0.0 ? span : 1.0)) {
+            if (!usedFreeSweeps) gaussNewtonPolish(box, seed, false, span);
+            else {
+                const std::vector<double> prePolish = snapshotSubgraph(comp);
+                const std::vector<LineArcJointCandidate> joints = lineArcJointCandidates(box, comp, compGroups);
+                const int offBefore = lineArcJointsOffSide(box, joints, span, /*moveJoints=*/false);
+                gaussNewtonPolish(box, seed, true, span, 12, 1e-2);
+                if (lineArcJointsOffSide(box, joints, span, /*moveJoints=*/false) > offBefore) {
+                    restoreSubgraph(comp, prePolish);
+                    gaussNewtonPolish(box, seed, true, span);
+                }
+            }
+        }
         warnIfInconsistent(box, best, span);
         if (nearTangentGap > 0.0) box->reportConstraintConflict(nearTangentGapMsg());
         worst = std::max(worst, best);

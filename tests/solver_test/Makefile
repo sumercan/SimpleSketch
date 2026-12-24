@@ -55,6 +55,8 @@ SRCS := \
     $(CPP)/rendering/AxisAndGridRenderer.cpp \
     $(CPP)/core/GLES_Renderer.cpp \
     $(CPP)/core/ModeDispatcher.cpp \
+    $(CPP)/core/AimTarget.cpp \
+    $(CPP)/rendering/AimRenderer.cpp \
     main.cpp $(wildcard test_*.cpp) gl_stub.cpp
 INC := -I. -I$(CPP) -I$(CPP)/primitives -I$(CPP)/utils -I$(CPP)/external -I$(CPP)/editing -I$(CPP)/storage \
        -I$(CPP)/constraints -I$(CPP)/constraints/types -I$(CPP)/constraints/solver -I$(CPP)/snap -I$(CPP)/rendering -I$(CPP)/input

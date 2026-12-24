@@ -99,6 +99,8 @@ std::string JsonSerializer::save(ShapeBox* box) {
             groupObj["members"] = membersArr;
             // Kısıtlama Listesi'nden tek tek gizleme (yalnızca GÖRSEL).
             if (g.hidden) groupObj["hidden"] = true;
+            if (g.pinned) groupObj["pinned"] = true;
+            if (g.bulkHidden) groupObj["bulkHidden"] = true;
             // Sivri çizgi–yay ekleminin kesişim tarafı (bkz. CoincidentGroup::rootSide).
             if (g.rootSide) groupObj["rootSide"] = g.rootSide;
             coincidentArr.push_back(groupObj);
@@ -177,6 +179,8 @@ std::string JsonSerializer::save(ShapeBox* box) {
         // Kısıtlama Listesi'nden tek tek gizleme — yalnızca GÖRSEL ama kullanıcının
         // bilinçli tercihi, projeyle birlikte saklanır.
         if (gc.hidden) gcObj["hidden"] = true;
+        if (gc.pinned) gcObj["pinned"] = true;
+        if (gc.bulkHidden) gcObj["bulkHidden"] = true;
         geometricArr.push_back(gcObj);
     }
 
@@ -244,6 +248,10 @@ bool JsonSerializer::loadShapes(ShapeBox* box, const std::string& data) {
                         g.pin = stringToMasterCategory(entry.at("pin").get<std::string>());
                     if (entry.contains("hidden"))
                         g.hidden = entry.at("hidden").get<bool>();
+                    if (entry.contains("pinned"))
+                        g.pinned = entry.at("pinned").get<bool>();
+                    if (entry.contains("bulkHidden"))
+                        g.bulkHidden = entry.at("bulkHidden").get<bool>();
                     if (entry.contains("rootSide"))
                         g.rootSide = entry.at("rootSide").get<int>();
                     for (const auto& m : entry.at("members")) {
@@ -343,6 +351,10 @@ bool JsonSerializer::loadShapes(ShapeBox* box, const std::string& data) {
                 gc.angleEnds = twoBits("angleEnds");
                 if (entry.contains("hidden"))
                     gc.hidden = entry.at("hidden").get<bool>();
+                if (entry.contains("pinned"))
+                    gc.pinned = entry.at("pinned").get<bool>();
+                if (entry.contains("bulkHidden"))
+                    gc.bulkHidden = entry.at("bulkHidden").get<bool>();
 
                 box->geometricConstraints.push_back(gc);
             }

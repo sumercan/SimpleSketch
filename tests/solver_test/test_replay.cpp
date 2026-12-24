@@ -16,6 +16,7 @@
 //
 // test_replay_roundtrip: masaüstünde sanal parmakla oturum oynatıp AYNI olayları kaydeder (native-lib ile aynı biçim),
 // sonra dosyayı oynatır ve iki sahnenin bire bir aynı olduğunu denetler — biçim ve oynatıcı birlikte sınanır.
+#include "constraints/ConstraintVisibility.h"
 #include "ui_session.h"
 #include "../../app/src/main/cpp/storage/SessionRecorder.h"
 #include <fstream>
@@ -58,6 +59,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
         if (!r) makeRenderer();
         r->setReady(false); r->onSurfaceChanged(w, h); box.reloadGPU(); r->setReady(true);
     };
+    constraint_view::mode = constraint_view::CUSTOM;     // kayıtta CVIEW yoksa eski davranış
     std::string line;
     int ln = 0;
     bool inBody = false;
@@ -88,6 +90,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
             if (op == "VIEW") { ss >> vx >> vy >> vz; continue; }
             if (op == "SET") { ss >> snap >> ps >> as >> grid >> ortho >> cons; continue; }
             if (op == "CONSMODE") { ss >> consMode; continue; }
+            if (op == "CVIEW") { int m; ss >> m; constraint_view::mode = (constraint_view::Mode)m; continue; }
             if (op == "MODE") { ss >> mode; continue; }
             if (op == "SHAPE") { ss >> shape; continue; }
             if (op == "SIDES") { ss >> sides; continue; }
@@ -131,6 +134,8 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
         if (op == "CREATED") { makeRenderer(); continue; }
         if (op == "SURFACE") { int w, h; ss >> w >> h; surface(w, h); continue; }
         if (op == "T") { int a; float x, y; ss >> a >> x >> y; r->handleTouch(a, x, y); continue; }
+        if (op == "AIM") { int a; float x, y; ss >> a >> x >> y; r->aimTouch(a, x, y); continue; }
+        if (op == "HANDLE") { int a; float x, y; ss >> a >> x >> y; r->dragSelection(a, x, y); continue; }
         if (op == "CANCEL") { r->cancelActiveGesture(); continue; }
         if (op == "DESELECT") { r->deselectAll(); continue; }
         if (op == "SCALE") { double v; int c; ss >> v >> c; r->applyScaleValue(v, c != 0); continue; }
@@ -149,6 +154,7 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
         if (op == "SHAPE") { int d; ss >> d; r->setDrawShape((DrawShape)d); continue; }
         if (op == "SIDES") { int n; ss >> n; r->setPolygonSides(n); continue; }
         if (op == "HIDE") { int k, i, h; ss >> k >> i >> h; box.setConstraintHidden((char)k, i, h != 0); continue; }
+        if (op == "CVIEW") { int m; ss >> m; constraint_view::mode = (constraint_view::Mode)m; continue; }
         if (op == "HIDEALL") { int h; ss >> h; box.setAllConstraintsHidden(h != 0); continue; }
         if (op == "RMCON") { int k, i; ss >> k >> i; if (box.removeConstraintFromList((char)k, i)) { box.reloadGPU(); box.pushState(); } continue; }
         if (op == "SELCON") { int k, i; ss >> k >> i; box.selectShapesOfConstraint((char)k, i); continue; }

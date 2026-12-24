@@ -20,7 +20,8 @@ import kotlin.math.sin
 
 /**
  * GERÇEK çizim ekranında rehberli alıştırma (2026-12-16, kullanıcı kararı). Her seferinde tek görev; kullanıcı görevi
- * yapınca ✓ ve sonraki adım. Adımlar alt sınıflarda: [FirstDrawingTutorial] (ilk çizim), [ToolsTutorial] (yardımcı araçlar). MainActivity'yi [ProjectStore.EXTRA_TUTORIAL] ile açınca çalışır; o etkinlik
+ * yapınca ✓ ve sonraki adım. Adımlar alt sınıflarda: [FirstDrawingTutorial] (ilk çizim), [ToolsTutorial] (yardımcı araçlar),
+ * [SelectTutorial] (seçme, taşıma, silme), [LessonTutorial] (tek araç). MainActivity'yi [ProjectStore.EXTRA_TUTORIAL] ile açınca çalışır; o etkinlik
  * hiçbir yere KAYDETMEZ (draftWritable=false, dosya yok), kullanıcının çizimine dokunmaz.
  *
  * Adımlar olaylarla değil DURUMLA izlenir ([tick]: araç modu + sahnenin JSON'u): kullanıcı boşa dokunup araçtan çıksa,
@@ -41,6 +42,19 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         val btnRect: View
         val btnDimension: View
         val btnDistance: View
+        fun panelOpen(group: LessonGroup): Boolean
+        fun panelButton(group: LessonGroup): View
+        val constructionMode: Boolean
+        /** Çizim parmak moduyla mı ([FingerAim]): noktalar tek tek, artıyla konur. */
+        val fingerMode: Boolean
+        /** Alıştırma sahnesi yüklendi: öncesinde native'de hâlâ önceki çizim durur. */
+        val sceneReady: Boolean
+        val btnConstraintList: View
+        val constraintListOpen: Boolean
+        fun toolButton(lesson: Lesson): View
+        /** Çizim şeridindeki düğme; [shape]: native DrawShape. */
+        fun shapeButton(shape: Int): View
+        fun startPractice(practice: Practice)
         val btnLine: View
         val btnView: View
         /** Görünüm kartının anahtar satırları; isSelected = açık. */
@@ -52,7 +66,20 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         val editPopupOpen: Boolean
         fun closeViewCard()
         fun closeEditPopup()
-        fun startToolsTutorial()
+        /** Seçili şeklin yanındaki çöp kutusu; alıştırmada yalnız silme adımında çıkar. */
+        val btnDelete: View
+        fun allowDelete(on: Boolean)
+        /** Seçili şeklin yanındaki taşıma okları. */
+        val btnMove: View
+        fun allowMove(on: Boolean)
+        val movingSelection: Boolean
+        /** Basılı tutma menüsündeki Seç açık, artı bekleniyor. */
+        val selectAiming: Boolean
+        /** Ekrana değen kalem (S Pen): artı çıkmaz, ucun değdiği yer seçilir. */
+        val penInUse: Boolean
+        val constraintView: ConstraintView
+        fun showConstraintsAs(view: ConstraintView)
+        val constraintViewRow: View
         /** Rehber sürerken (hedef olmadıkça) kapalı duracak bütün düğmeler. */
         val allButtons: List<View>
         fun worldToScreen(x: Double, y: Double): PointF?
@@ -73,6 +100,14 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         private set
     private var finished = false
     private var celebrating = false
+    protected val busy get() = celebrating || finished
+    /** Parmak tuvalde mi (MainActivity yazar): ✓ hareket BİTİNCE verilir, kullanıcı etkisini görsün. */
+    var touching = false
+        set(value) { if (field && !value) releasedAt = SystemClock.uptimeMillis(); field = value }
+    /** Son geçerli dokunuşun bittiği an (0 = işlendi). */
+    protected var releasedAt = 0L
+    private var nudgeText = 0
+    private var nudgeUntil = 0L
     /** Değer diyaloğunun başlığına eklenecek sayı: klavye açılınca kart ekrandan kayıyor, ne yazılacağı görünsün. */
     var suggestedValue: Int? = null
         protected set
@@ -135,6 +170,9 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         taskText.setTextColor(ctx.getColor(R.color.sketch_text))
     }
 
+    /** Önceki adıma döner (o adımın sonucu kaybolduysa, ör. seçim). */
+    protected fun previousStep() { step-- }
+
     private fun cardBackground(stroke: Int) = GradientDrawable().apply {
         cornerRadius = 14 * dp
         setColor(ctx.getColor(R.color.sketch_surface_variant))
@@ -150,14 +188,14 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
 
     /** Son kart: artık izlenecek bir şey yok. Dokunulacak tek yer "Bitir" (ve varsa [next]): menü burada çalışmaz,
      *  o yüzden gösterilmez de (kullanıcı geri bildirimi). */
-    protected fun finishCard(text: Int, next: Int? = null, onNext: () -> Unit = {}) {
+    protected fun finishCard(text: String, next: String? = null, onNext: () -> Unit = {}) {
         finished = true
-        show(null, ctx.getString(text))
+        show(null, text)
         stepText.text = ""
         skip.setText(R.string.tutorial_done)
         if (next == null) { fill(skip); return }
         card.addView(TextView(ctx).apply {
-            setText(next)
+            this.text = next
             textSize = 16f
             gravity = Gravity.CENTER
             minHeight = (52 * dp).toInt()
@@ -165,6 +203,13 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
             setOnClickListener { onNext() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = (14 * dp).toInt() })
+    }
+
+    /** Kartı öğrenildi sayar ve öğrenme yolundaki sıradakini önerir ([Practice.after]). */
+    protected fun finishPractice(practice: Practice, text: String) {
+        practice.markLearned(ctx)
+        val next = Practice.after(practice)
+        finishCard(text, next?.let { ctx.getString(R.string.lesson_next, ctx.getString(it.title)) }) { next?.let(host::startPractice) }
     }
 
     private fun fill(button: TextView) {
@@ -176,6 +221,50 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         }
     }
 
+    /** Tuvale inen parmak: null = yok say, başka nokta = jest oraya oturtulur. Varsayılan: olduğu gibi. */
+    open fun touchTarget(p: PointF): PointF? = p
+
+    /** Parmak modunda konmak üzere olan nokta: null = konmasın, başka nokta = oraya otursun. */
+    open fun aimTarget(p: PointF): PointF? = p.also { lastAim = PointF(it.x, it.y) }
+
+    /** Kullanıcının son koyduğu nokta: serbest adımlarda örneğin devamı buradan başlar. */
+    protected var lastAim: PointF? = null
+
+    /** Yarım şeklin konmuş nokta sayısı (parmak modu). */
+    protected val placedPoints get() = (host.nativeLib.getEditState() shr 12) and 3
+
+    /** Yanlış yere dokunuldu: kart titrer, üst satırı kısa süre [text] olur. */
+    protected fun nudge(text: Int) {
+        nudgeText = text
+        nudgeUntil = SystemClock.uptimeMillis() + 2200L
+        showStepText()
+        card.animate().cancel()
+        card.translationX = 0f
+        android.animation.ObjectAnimator.ofFloat(card, View.TRANSLATION_X, 0f, 8 * dp, -8 * dp, 5 * dp, -5 * dp, 0f).setDuration(350L).start()
+    }
+
+    private fun showStepText() {
+        val nudging = SystemClock.uptimeMillis() < nudgeUntil && !busy
+        stepText.text = if (nudging) ctx.getString(nudgeText) else stepLabel()
+        stepText.setTextColor(ctx.getColor(if (nudging) R.color.sketch_grip else R.color.sketch_text_muted))
+    }
+
+    protected open fun stepLabel(): String = ctx.getString(R.string.tutorial_step, step + 1, stepCount)
+
+    /** Ölçü YAZISININ ekrandaki yeri: yerleşim native'de; çizginin ortasının (dünya) çevresi hitTestDimensionAt ile taranır. */
+    protected fun findDimensionLabel(mx: Double, my: Double, horizontal: Boolean, gcIndex: Int): PointF? {
+        val c = host.worldToScreen(mx, my) ?: return null
+        val hits = ArrayList<PointF>()
+        var d = -90f
+        while (d <= 90f) {
+            val p = if (horizontal) PointF(c.x, c.y + d * dp) else PointF(c.x + d * dp, c.y)
+            if (host.nativeLib.hitTestDimensionAt(p.x, p.y) == gcIndex) hits.add(p)
+            d += 3f
+        }
+        if (hits.isEmpty()) return c
+        return PointF(hits.map { it.x }.average().toFloat(), hits.map { it.y }.average().toFloat())
+    }
+
     protected fun show(target: View?, text: String) {
         for (b in host.allButtons) {
             b.isEnabled = b === target
@@ -183,7 +272,7 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         }
         // Görünüm kartının satırında halka simgenin çevresinde dursun.
         overlay.showTarget((target as? ViewGroup)?.getChildAt(0) ?: target)
-        stepText.text = ctx.getString(R.string.tutorial_step, step + 1, stepCount)
+        showStepText()
         if (taskText.text.toString() != text) taskText.text = text
     }
 
@@ -218,6 +307,9 @@ internal class TutorialOverlay(context: Context) : View(context) {
     private var lineTo = PointF()
     private var lineEnd = PointF()
     private var twoFingers = false
+    private var stroke: List<PointF> = emptyList()
+    private var strokeGhost = Ghost.PATH
+    private val strokePath = android.graphics.Path()
     private val box = RectF()
     private val mine = IntArray(2)
     private val theirs = IntArray(2)
@@ -227,14 +319,28 @@ internal class TutorialOverlay(context: Context) : View(context) {
     /** Hedefi değiştirir (null = halka yok); nokta ve sürükleme de temizlenir. */
     fun showTarget(view: View?) {
         if (view != null && view !== target) view.post { view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height)) }
-        target = view; point = null; drag = false; lineFrom = null; twoFingers = false
+        target = view; point = null; drag = false; lineFrom = null; twoFingers = false; stroke = emptyList()
         invalidate()
     }
-    enum class Tap { SINGLE, DOUBLE, HOLD }
+    /** NONE: yalnız halka, parmak yok ("buraya bak"). */
+    enum class Tap { NONE, SINGLE, DOUBLE, HOLD }
     fun showPoint(p: PointF, tap: Tap) { point = p; this.tap = tap; invalidate() }
     /** Parmak [from] → [to] sürükler; örnek çizgi [end]'e uzanır (ortho'da parmak eğri gitse de çizgi düz). */
     fun showLine(from: PointF, to: PointF, end: PointF = to) { lineFrom = from; lineTo = to; lineEnd = end; invalidate() }
     fun showTwoFingerTap() { twoFingers = true; invalidate() }
+    /** Parmak [path] boyunca gider (yay için çok noktalı); [ghost]: arkasında beliren örnek şekil. */
+    fun showStroke(path: List<PointF>, ghost: Ghost) { stroke = path; strokeGhost = ghost; aim = false; invalidate() }
+    enum class Ghost { PATH, RECT, CIRCLE, HEXAGON, ELLIPSE, NONE }
+    /** Parmak modu: artı [path] boyunca gider, parmak onun altındadır; [path] tek noktaysa artı yandan gelip oraya konur. */
+    fun showAim(path: List<PointF>, ghost: Ghost = Ghost.PATH) {
+        val single = path.singleOrNull()
+        showStroke(if (single == null) path else listOf(PointF(single.x - 46 * dp, single.y + 34 * dp), single), if (single == null) ghost else Ghost.NONE)
+        aim = true
+    }
+    private var aim = false
+    private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2.5f * dp; color = context.getColor(R.color.sketch_grip)
+    }
     fun showDrag() { drag = true; invalidate() }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -257,11 +363,12 @@ internal class TutorialOverlay(context: Context) : View(context) {
             canvas.drawCircle(p.x, p.y, (24 + 5 * pulse) * dp, ring)
             val t = (now % 1800L) / 1800f
             val down = when (tap) {
+                Tap.NONE -> false
                 Tap.SINGLE -> t in 0.35f..0.55f
                 Tap.DOUBLE -> t in 0.3f..0.38f || t in 0.48f..0.56f
                 Tap.HOLD -> t in 0.15f..0.85f
             }
-            finger.draw(canvas, p.x, p.y, down, 0.85f)
+            if (tap != Tap.NONE) finger.draw(canvas, p.x, p.y, down, 0.85f)
         }
         if (drag) {
             // Kullanıcının çizeceği dikdörtgenin örneği: basar, çapraz sürükler, kaldırır.
@@ -281,11 +388,51 @@ internal class TutorialOverlay(context: Context) : View(context) {
             finger.draw(canvas, from.x + (lineTo.x - from.x) * k, from.y + (lineTo.y - from.y) * k, t in 0.08f..0.75f,
                 if (t > 0.85f) (1f - t) / 0.15f else 1f)
         }
+        if (stroke.size > 1) drawStroke(canvas, now, pulse)
         if (twoFingers) {
             val down = (now % 1800L) / 1800f in 0.35f..0.5f
             finger.draw(canvas, width / 2f - 32 * dp, height * 0.54f, down)
             finger.draw(canvas, width / 2f + 32 * dp, height * 0.5f, down)
         }
-        if (target != null || point != null || drag || lineFrom != null || twoFingers) postInvalidateOnAnimation()
+        if (target != null || point != null || drag || lineFrom != null || twoFingers || stroke.isNotEmpty()) postInvalidateOnAnimation()
+    }
+
+    private fun drawStroke(canvas: Canvas, now: Long, pulse: Float) {
+        val t = (now % 3200L) / 3200f
+        val k = ((t - 0.15f) / 0.5f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+        val from = stroke.first()
+        val along = k * (stroke.size - 1)
+        val i = along.toInt().coerceAtMost(stroke.size - 2)
+        val a = stroke[i]; val b = stroke[i + 1]
+        val x = a.x + (b.x - a.x) * (along - i); val y = a.y + (b.y - a.y) * (along - i)
+        val mark = if (aim) stroke.last() else from
+        canvas.drawCircle(mark.x, mark.y, (14 + 4 * pulse) * dp, ring)
+        if (t > 0.12f) when (strokeGhost) {
+            Ghost.NONE -> {}
+            Ghost.PATH -> {
+                strokePath.rewind(); strokePath.moveTo(from.x, from.y)
+                for (j in 1..i) strokePath.lineTo(stroke[j].x, stroke[j].y)
+                strokePath.lineTo(x, y); canvas.drawPath(strokePath, ghost)
+            }
+            Ghost.RECT, Ghost.ELLIPSE -> {
+                box.set(minOf(from.x, x), minOf(from.y, y), maxOf(from.x, x), maxOf(from.y, y))
+                if (strokeGhost == Ghost.RECT) canvas.drawRect(box, ghost) else canvas.drawOval(box, ghost)
+            }
+            Ghost.CIRCLE -> canvas.drawCircle(from.x, from.y, kotlin.math.hypot(x - from.x, y - from.y), ghost)
+            Ghost.HEXAGON -> {
+                strokePath.rewind()
+                for (j in 0..6) {
+                    val c = kotlin.math.cos(j * Math.PI / 3).toFloat(); val s = sin(j * Math.PI / 3).toFloat()
+                    val px = from.x + (x - from.x) * c - (y - from.y) * s; val py = from.y + (x - from.x) * s + (y - from.y) * c
+                    if (j == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
+                }
+                canvas.drawPath(strokePath, ghost)
+            }
+        }
+        if (aim && t in 0.08f..0.75f) for (sign in intArrayOf(-1, 1)) {
+            canvas.drawLine(x + sign * 4 * dp, y, x + sign * 18 * dp, y, cross)
+            canvas.drawLine(x, y + sign * 4 * dp, x, y + sign * 18 * dp, cross)
+        }
+        finger.draw(canvas, x, if (aim) y + FingerAim.OFFSET_DP * dp else y, t in 0.08f..0.75f, if (t > 0.85f) (1f - t) / 0.15f else 1f)
     }
 }

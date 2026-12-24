@@ -13,6 +13,14 @@
 
 class ShapeBox;
 
+/** Seçili olan ve TAŞI tutamağının sürükleyeceği parça (2026-12-23). count > 1: hepsi birlikte ötelenir. */
+struct SelectedPart {
+    int count = 0;
+    SelectionResult sel;
+    bool grip = false;      // yalnız bir ucu seçili: yalnız o uç taşınır
+    bool derived = false;   // hesaplanmış kesişim noktası: taşınamaz
+};
+
 class ShapeRepository {
 public:
     static Point* create_point(ShapeBox* box, double x, double y, float r, float g, float b, float s);
@@ -41,6 +49,8 @@ public:
                                    float thickness, int segments, float r, float g, float b);
 
     static void reloadGPU(ShapeBox* box);
+    /** Dokunulan yerdeki uç ya da şekil; seçimi DEĞİŞTİRMEZ. */
+    static SelectionResult shapeAt(ShapeBox* box, float worldX, float worldY, float tolerance);
     static SelectionResult findShapeAt(ShapeBox* box, float worldX, float worldY, float tolerance);
     // Dokunuşun bir ŞEKLİN KENDİSİNE (gövdesine) olan uzaklığı — hangi parçasına isabet
     // edildiğinden bağımsız. Gövde seçen modların "en yakın" ölçütü.
@@ -85,6 +95,7 @@ public:
     // Bir şekli TÜMÜYLE seçili yapar (gövde + tüm grip'leri). Kutu Seçimi ve
     // Kısıtlama Listesi paneli ortak kullanıyor.
     static void selectWholeShape(Shape* s);
+    static SelectedPart selectedPart(ShapeBox* box);
     // Kutu Seçimi'nin toplu taşıması: seçili HER şekli aynı (dx,dy) kadar öteler.
     // GERÇEK GL çağrıları (setupGPU) içerir — bu yüzden SADECE GL thread'inden
     // (ModeDispatcher::processPendingUpdates, render() döngüsünden) çağrılmalıdır,

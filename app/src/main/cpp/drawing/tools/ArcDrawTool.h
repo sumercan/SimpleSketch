@@ -2,6 +2,7 @@
 #define SIMPLE_SKETCH_ARCDRAWTOOL_H
 
 #include "IDrawTool.h"
+#include <cmath>
 #include <glm/glm.hpp>
 #include "../../primitives/Arc.h"
 #include "../../primitives/Line.h"
@@ -23,6 +24,14 @@ public:
     void resetPreview() override;
     bool hasPendingCreate() const override { return pendingCreate; }
     bool continuesGesture() const override { return arcStep > 0; }
+    int placedPoints() const override { return arcStep; }
+    glm::dvec2 lastPlaced() const override { return arcStep == 2 ? glm::dvec2(arcStartX, arcStartY) : glm::dvec2(arcCenterX, arcCenterY); }
+    // Süpürme başlangıçtan yeniden izlenir: parmak nereye inerse yay oraya KISA yoldan uzanır, kaydırınca 180°'yi de geçer.
+    void restartStep() override {
+        currentWorldPos = lastPlaced();
+        sweptAngle = 0.0;
+        lastAngle = std::atan2(arcStartY - arcCenterY, arcStartX - arcCenterX);
+    }
 
 private:
     Basic_Arc* previewArc = nullptr;

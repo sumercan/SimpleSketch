@@ -18,11 +18,22 @@ class NativeLib {
         }
     }
 
+    /** Yeni kare isteği (GLSurfaceView.requestRender); her thread'den çağrılabilir. Yüzey yokken null. */
+    @Volatile var frameRequester: (() -> Unit)? = null
+
+    // Çekirdek çağırır (native-lib.cpp SceneEdit): ekranı değiştirebilen her çağrıdan sonra.
+    @androidx.annotation.Keep
+    private fun onFrameNeeded() { frameRequester?.invoke() }
+
     external fun onSurfaceCreated()
     external fun onSurfaceChanged(width: Int, height: Int)
     external fun onDrawFrame()
     external fun  initAssetManager(assetManager: AssetManager)
     external fun handleTouch(action: Int, x: Float, y: Float)
+    /** Parmak modu ([FingerAim]): (x, y) artının ekrandaki yeri. */
+    external fun aimTouch(phase: Int, x: Float, y: Float)
+    /** Araç seçili değilken tutulan şey bir uç / merkez mi (gövde ya da boş yer değil). */
+    external fun isDraggingGrip(): Boolean
     external fun cancelActiveGesture()
     external fun deselectAll()
     external fun wasLastTouchMiss(): Boolean
@@ -37,7 +48,10 @@ class NativeLib {
     external fun setPolygonSides(sides: Int)
 
     external fun saveProject(): String
-    external fun loadProject(data: String): Boolean
+    private external fun loadScene(data: String, practice: Boolean): Boolean
+    fun loadProject(data: String) = loadScene(data, false)
+    /** Alıştırma sahnesi: ekrana sığdırılmaz, orijin ortada varsayılan ölçekle açılır. */
+    fun loadPracticeScene(data: String) = loadScene(data, true)
     external fun clearProject()
     // Sahne, en son diskteki haliyle (açılış ya da son başarılı kayıt) aynı değil mi?
     // Yükleme beklerken false. Bkz. ProjectManager.autoSave.
@@ -60,12 +74,14 @@ class NativeLib {
     // İNDEKSLER ÇAĞRI ANINA AİTTİR: her silme/gizleme sonrası liste yeniden çekilmeli.
     external fun getConstraintList(): String
     external fun setConstraintHidden(kind: Char, index: Int, hidden: Boolean)
-    external fun setAllConstraintsHidden(hidden: Boolean)
+    /** Kısıt ve ölçülerin görünümü: [ConstraintView.native], 3 = yalnız tek tek gizlenenler gizli (göz düğmesi geçirebilir). */
+    external fun setConstraintView(mode: Int)
+    external fun getConstraintView(): Int
     external fun removeConstraintAt(kind: Char, index: Int): Boolean
     external fun selectShapesOfConstraint(kind: Char, index: Int)
     // SELECT modunda son iniş boş alana mı geldi (basılı tutma menüsü)
     external fun isTouchOnEmptyCanvas(): Boolean
-    // 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var
+    // 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var; 3. bitten yukarısı seçili şekil sayısı
     external fun getEditState(): Int
     // Seçili şekil yoksa hiçbir şey yapmaz ve false döner.
     external fun toggleConstructionSelected(): Boolean
@@ -77,11 +93,17 @@ class NativeLib {
     external fun setSnapEnabled(enabled: Boolean)
     external fun setSnapTypes(pointSnap: Boolean, angleSnap: Boolean)
     external fun setGridEnabled(enabled: Boolean)
+    /** Tuval zemini (0xRRGGBB); yalnız görünüm, bkz. [CanvasBackground]. */
+    external fun setCanvasBackground(rgb: Int)
     external fun setOrthoEnabled(enabled: Boolean)
     // Cetvel (RulerView) için o anki görünüm: [piksel/birim, orijin ekran x, orijin ekran y, ızgara aralığı,
     // ilk görünüm mü (1: hiç kaydırılmadı / yakınlaştırılmadı)].
     // Renderer ya da yüzey hazır değilse false. Yalnız okur (oturum kaydına yazılmaz).
     external fun getRulerView(out: DoubleArray): Boolean
+    /** Seçili şeklin ekrandaki kutusu, [SelectionButtons] için: [0] bayraklar (GLESRenderer::getSelectionBox), sonra sol, üst, sağ, alt. */
+    external fun getSelectionBox(out: DoubleArray): Boolean
+    /** Taşı tutamağı: action 0 iniş, 2 kayma, 1 kalkış; parmağın tuvaldeki yeri. */
+    external fun dragSelection(action: Int, x: Float, y: Float)
     // Oturum kaydı (native storage/SessionRecorder): sahneyi değiştiren her çağrı bu dosyaya yazılır; masaüstünde
     // tests/solver_test test_replay_file ile aynen oynatılır. Aynı yol ikinci kez verilirse kayıt kesilmez.
     external fun setRecordingPath(path: String)
@@ -142,7 +164,9 @@ class MyGLRenderer(
     val context: Context,
     private val onRendererCreated: () -> Unit = {},
     /** GL thread'inde, her kareden sonra (bkz. NativeLib.getRulerView). */
-    private val onViewDrawn: (DoubleArray) -> Unit = {}
+    private val onViewDrawn: (DoubleArray) -> Unit = {},
+    /** GL thread'inde, her kareden sonra; null = seçim yok. */
+    private val onSelectionDrawn: (DoubleArray?) -> Unit = {}
 ) : GLSurfaceView.Renderer,
     ScaleGestureDetector.OnScaleGestureListener {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -168,10 +192,12 @@ class MyGLRenderer(
     }
 
     private val rulerState = DoubleArray(5)
+    private val selectionState = DoubleArray(5)
 
     override fun onDrawFrame(gl: GL10?) {
         nativeLib.onDrawFrame()
         if (nativeLib.getRulerView(rulerState)) onViewDrawn(rulerState)
+        onSelectionDrawn(if (nativeLib.getSelectionBox(selectionState)) selectionState else null)
     }
 
     // Ekranı iki parmakla büyütüp küçültmek için

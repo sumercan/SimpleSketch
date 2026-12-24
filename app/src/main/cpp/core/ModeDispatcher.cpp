@@ -1,10 +1,13 @@
+#include "../constraints/ConstraintVisibility.h"
 #include "ModeDispatcher.h"
 #include "../constraints/solver/ConstraintSolver.h"
 #include "../constraints/ConstraintList.h"
 #include "GLES_Renderer.h"
 #include "../rendering/ConstraintHitTester.h"
+#include "../rendering/DimensionLabelLayout.h"
 #include "../utils/Utils.h"
 #include <android/log.h>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include "../storage/ShapeRepository.h"
@@ -182,7 +185,7 @@ bool ModeDispatcher::handleBoxSelectMode(GLESRenderer* r, int action, float worl
 bool ModeDispatcher::handleIntersectionMode(GLESRenderer* r, int action, float worldX, float worldY) {
     if (action != ACTION_DOWN) return false;
 
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit. findShapeAt
     // grip önceliğiyle seçiyordu: eş merkezli dairelerde ortak merkez grip'i, parmak
     // öteki dairenin TAM üstündeyken listede önce gelen daireyi seçtiriyordu.
@@ -423,7 +426,7 @@ void ModeDispatcher::processPendingUpdates(GLESRenderer* r) {
 bool ModeDispatcher::handleCoincidentMode(GLESRenderer* r, int action, float worldX, float worldY) {
     if (action != ACTION_DOWN) return false;
 
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     // ── Grip noktası hit testi ÖNCE (body hit'leri atla) ─────────────────────
     // findShapeAt yerine tüm şekilleri tara: body hit'ler body'yi gizleyebilir (örn. arc2.body
@@ -595,7 +598,7 @@ bool ModeDispatcher::handleCoincidentMode(GLESRenderer* r, int action, float wor
 
 bool ModeDispatcher::handleGeometricConstraintMode(GLESRenderer* r, float worldX, float worldY,
                                                   GeometricConstraintType gcType) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // Gövdesi en yakın şekil — bkz. ShapeRepository::findShapeNearestBody.
     SelectionResult res = r->box->findShapeNearestBody(worldX, worldY, tolerance);
     if (res.bShape == nullptr || res.bShape->parent == nullptr) return false;
@@ -610,7 +613,7 @@ bool ModeDispatcher::handleGeometricConstraintMode(GLESRenderer* r, float worldX
 
 bool ModeDispatcher::handlePairConstraintMode(GLESRenderer* r, float worldX, float worldY,
                                              GeometricConstraintType gcType) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // Gövdesi en yakın şekil — bkz. ShapeRepository::findShapeNearestBody.
     SelectionResult res = r->box->findShapeNearestBody(worldX, worldY, tolerance);
     if (res.bShape == nullptr || res.bShape->parent == nullptr) {
@@ -656,7 +659,7 @@ bool ModeDispatcher::handlePairConstraintMode(GLESRenderer* r, float worldX, flo
 // konumu varsayılan değer olarak X/Y dialoguna taşınır (kullanıcı düzenleyip onaylar
 // — bkz. GLES_Renderer.h'deki fixedPointAwaitingValue açıklaması).
 bool ModeDispatcher::handleFixedPointMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     bool bodyOnlyHit = false;
     SelectionResult res = findNearestGripSkippingBodies(r, worldX, worldY, tolerance, bodyOnlyHit);
     // Hiç grip yok; gövde varsa miss sayma (kullanıcı yakın ama tam isabet yok) —
@@ -680,7 +683,7 @@ bool ModeDispatcher::handleFixedPointMode(GLESRenderer* r, float worldX, float w
 // r->dimensionAwaitingValue açıklaması). Uzunluk artık ayrı değil — r->handleLengthMode
 // (Mesafe ile birleşti) kullanıyor.
 bool ModeDispatcher::handleDimensionShapeMode(GLESRenderer* r, float worldX, float worldY, GeometricConstraintType gcType) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // Yalnızca daire/yay adayları arasında EN YAKIN gövde (2026-11-06, bağlantı kolu
     // çiziminde bulundu): findShapeAt grip önceliğiyle seçiyordu — eş merkezli göbek +
     // delikte deliğin TAM üstüne dokunmak, 21 px ötedeki ORTAK merkez grip'i yüzünden
@@ -718,7 +721,7 @@ bool ModeDispatcher::handleDimensionShapeMode(GLESRenderer* r, float worldX, flo
 // gerçek bir grip OLABİLİR ya da (sadece ikinci dokunuşta) orijin olabilir (nokta-çizgi
 // dik mesafe fallback'i yok; o artık r->handleLengthMode'da).
 bool ModeDispatcher::handleDimensionPairMode(GLESRenderer* r, float worldX, float worldY, GeometricConstraintType gcType) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     // EN YAKIN grip (z-sırasıyla İLK değil). 2026-11-04, DIN rayı kesitinde ölçüldü:
     // köşeye TAM dokunulduğu halde 1 birim (23 px) ötedeki, listede sonra gelen grip
@@ -799,7 +802,7 @@ bool ModeDispatcher::handleDimensionPairMode(GLESRenderer* r, float worldX, floa
 // ile aynı iki-dokunuşlu Mesafe akışı başlar (ikinci dokunuşta grip yerine bir
 // Line gövdesine dokunulursa noktadan-çizgiye dik mesafe olarak kabul edilir).
 bool ModeDispatcher::handleLengthMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     // Grip de gövde de EN YAKIN olan (z-sırasıyla ilk değil) — bkz. handleDimensionPairMode.
     bool bodyOnlyHit = false;
@@ -894,7 +897,7 @@ bool ModeDispatcher::handleLengthMode(GLESRenderer* r, float worldX, float world
 //  - Bir Line'ın GÖVDESİ, sonra ikinci bir Line'ın GÖVDESİ: iki çizgi arası açı
 //  - Bir Line'ın GÖVDESİ, sonra X/Y ekseni (pozisyonel hit-test, grip yok): eksene göre açı
 bool ModeDispatcher::handleAngleMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     SelectionResult res;
     res = findNearestBodyHit(r, worldX, worldY, tolerance, [](const SelectionResult& candidate) {
@@ -969,13 +972,13 @@ bool ModeDispatcher::handleAngleMode(GLESRenderer* r, float worldX, float worldY
 // sadece GÖVDE hit'leri aranır (kırpma bir gövde parçasıyla ilgilidir, uçla değil).
 // Asıl iş GL thread'ine ertelenir: ShapeBox::trimAt şekil silip yaratıyor.
 Shape* ModeDispatcher::resolveTrimTarget(GLESRenderer* r, float worldX, float worldY) {
-    const float tolerance = 5.0f / r->zoomLevel;
+    const float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     SelectionResult c = findNearestBodyHit(r, worldX, worldY, tolerance, curveBodyUnderFinger(r, worldX, worldY, tolerance));
     return (c.bShape && c.bShape->parent) ? c.bShape->parent : nullptr;
 }
 
 bool ModeDispatcher::handleTrimMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit. 1 mm aralıklı
     // sac duvarlarında (DIN rayı) ilk isabet komşu duvar olabiliyordu.
     // Yalnızca BODY_* isabeti kabul etmek KISA parçaları kırpılamaz yapıyordu (2026-11-06,
@@ -1004,7 +1007,7 @@ bool ModeDispatcher::handleTrimMode(GLESRenderer* r, float worldX, float worldY)
 // hangi UCA yakın olduğu ShapeBox::extendAt içinde belirlenir). Asıl iş GL
 // thread'ine ertelenir: extendAt geometri + GPU verisi güncelliyor.
 Shape* ModeDispatcher::resolveExtendTarget(GLESRenderer* r, float worldX, float worldY) {
-    const float tolerance = 5.0f / r->zoomLevel;
+    const float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     SelectionResult c = findNearestBodyHit(r, worldX, worldY, tolerance, [](const SelectionResult& cc) {
         return dynamic_cast<Line*>(cc.bShape->parent) || dynamic_cast<Arc*>(cc.bShape->parent);
     });
@@ -1012,7 +1015,7 @@ Shape* ModeDispatcher::resolveExtendTarget(GLESRenderer* r, float worldX, float 
 }
 
 bool ModeDispatcher::handleExtendMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit. 1 mm aralıklı
     // sac duvarlarında (DIN rayı) ilk isabet komşu duvar olabiliyordu.
     SelectionResult candidate = findNearestBodyHit(r, worldX, worldY, tolerance, [](const SelectionResult& c) {
@@ -1042,7 +1045,7 @@ bool ModeDispatcher::handleExtendMode(GLESRenderer* r, float worldX, float world
 // (dokunulan taraflar kalır). İkinci seçimden sonra yarıçap dialogu açılır; asıl
 // işlem değer geldiğinde GL thread'inde yapılır.
 bool ModeDispatcher::handleFilletMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit. 1 mm aralıklı
     // sac duvarlarında (DIN rayı) ilk isabet komşu duvar olabiliyordu.
     SelectionResult c = findNearestBodyHit(r, worldX, worldY, tolerance, [](const SelectionResult& k) {
@@ -1090,7 +1093,7 @@ bool ModeDispatcher::handleFilletMode(GLESRenderer* r, float worldX, float world
 // değil düz bir kesme çizgisi konuyor. Değer dialogu (mesafe) ikinci seçimden
 // sonra açılır.
 bool ModeDispatcher::handleChamferMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit. 1 mm aralıklı
     // sac duvarlarında (DIN rayı) ilk isabet komşu duvar olabiliyordu.
     // Fillet ile aynı gerekçe: hangi PARÇAYA isabet ettiği önemsiz. v1: yalnızca çizgiler.
@@ -1131,7 +1134,7 @@ bool ModeDispatcher::handleChamferMode(GLESRenderer* r, float worldX, float worl
 // TARAFA (Line'da dik yön, Arc/Ring'de içeri/dışarı) ötelenileceğini belirler,
 // bu yüzden seçim tamamlanır tamamlanmaz doğrudan mesafe dialogu için hazırlanır.
 bool ModeDispatcher::handleOffsetMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit. 1 mm aralıklı
     // sac duvarlarında (DIN rayı) ilk isabet komşu duvar olabiliyordu.
     SelectionResult c = findNearestBodyHit(r, worldX, worldY, tolerance, [](const SelectionResult& k) {
@@ -1160,7 +1163,7 @@ bool ModeDispatcher::handleOffsetMode(GLESRenderer* r, float worldX, float world
 //
 // Aynala'dan farkı: burada KOPYA üretilmez, CANLI bir kısıtlama kurulur.
 bool ModeDispatcher::handleSymmetricMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     // ── Grip arama (body hit'leri atlayarak) ────────────────────────────────
     bool bodyOnlyHit = false;
@@ -1212,7 +1215,7 @@ bool ModeDispatcher::handleSymmetricMode(GLESRenderer* r, float worldX, float wo
     // ── 3. adım: eksen ──────────────────────────────────────────────────────
     // Gövde dahil her şeye bakılır (eksen bir çizginin GÖVDESİDİR).
     // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit.
-    SelectionResult axisRes = findNearestBodyHit(r, worldX, worldY, 5.0f / r->zoomLevel,
+    SelectionResult axisRes = findNearestBodyHit(r, worldX, worldY, 5.0f * r->pickScale / r->zoomLevel,
                                                  [](const SelectionResult&) { return true; });
     if (axisRes.bShape && axisRes.bShape->parent && dynamic_cast<Line*>(axisRes.bShape->parent)) {
         r->box->clearAllSelections();
@@ -1227,7 +1230,7 @@ bool ModeDispatcher::handleSymmetricMode(GLESRenderer* r, float worldX, float wo
     }
 
     // Şekil yok — X/Y eksenine dokunulduysa (Aynala'daki aynı öncelik: X önce).
-    float axisTol = 5.0f / r->zoomLevel;
+    float axisTol = 5.0f * r->pickScale / r->zoomLevel;
     bool hitAxisX = fabsf(worldY) <= axisTol;
     bool hitAxisY = !hitAxisX && fabsf(worldX) <= axisTol;
     if (hitAxisX || hitAxisY) {
@@ -1245,7 +1248,7 @@ bool ModeDispatcher::handleSymmetricMode(GLESRenderer* r, float worldX, float wo
 }
 
 bool ModeDispatcher::handleMirrorMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     // Şekli GÖVDESİ en yakın olan (z-sırasıyla ilk değil) — bkz. findNearestBodyHit.
     SelectionResult res = findNearestBodyHit(r, worldX, worldY, tolerance,
@@ -1309,7 +1312,7 @@ bool ModeDispatcher::handleMirrorMode(GLESRenderer* r, float worldX, float world
 // isabet etmek ZORUNDA değil, boş alana da dokunulabilir). Ardından TEK bir
 // dialog: adet (toplam örnek sayısı).
 bool ModeDispatcher::handleArrayMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     if (r->arrayFirstShape == nullptr) {
         // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit.
@@ -1358,7 +1361,7 @@ static bool isBodyPart(ShapeType t) {
 // nokta). Ardından TEK dialog: açı (derece, CCW — mevcut Açı kısıtlamasıyla
 // AYNI yön kuralı). Dizi ile aynı iskelet, farkı ikinci dokunuşun anlamı.
 bool ModeDispatcher::handleRotateMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     if (r->rotateFirstShape == nullptr) {
         // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit.
@@ -1415,7 +1418,7 @@ bool ModeDispatcher::handleRotateMode(GLESRenderer* r, float worldX, float world
 // Ölçekle modu — Döndür ile birebir aynı iskelet, farkı dialogun anlamı (açı
 // yerine katsayı).
 bool ModeDispatcher::handleScaleMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     if (r->scaleFirstShape == nullptr) {
         // EN YAKIN gövde (z-sırasıyla ilk değil) — bkz. findNearestBodyHit.
@@ -1477,7 +1480,7 @@ bool ModeDispatcher::handleScaleMode(GLESRenderer* r, float worldX, float worldY
 // gövde (bir çizginin UCUNA dokunmak her zaman onun gövdesine de değer; uçta niyet
 // neredeyse her zaman uca çakıştırmaktır).
 bool ModeDispatcher::handlePointOnShapeMode(GLESRenderer* r, float worldX, float worldY) {
-    float tolerance = 5.0f / r->zoomLevel;
+    float tolerance = 5.0f * r->pickScale / r->zoomLevel;
 
     if (r->coincidentFirstShape != nullptr) {
         bool bodyOnlyHit = false;
@@ -1512,20 +1515,31 @@ bool ModeDispatcher::handlePointOnShapeMode(GLESRenderer* r, float worldX, float
 // fonksiyonu kullandığı için görünen ikon ile dokunulabilir alan asla ayrışmaz.
 // Şekillere değil ikonlara bakılır: bir şeklin ÜSTÜNDEKİ ikona dokunmak şekli
 // değil kısıtlamayı hedefler.
-bool ModeDispatcher::handleDeleteConstraintMode(GLESRenderer* r, float worldX, float worldY) {
+bool ModeDispatcher::findConstraintAt(GLESRenderer* r, float worldX, float worldY, AimTarget& out) {
     // Trim/seçim toleransından (5 px) daha cömert: ikonlar küçük ve parmak kalın.
-    float tol = 8.0f / r->zoomLevel;
+    float tol = 8.0f * r->pickScale / r->zoomLevel;
     float bestD2 = tol * tol;
     int bestGeom = -1, bestCoin = -1;
     // ÜST ÜSTE İKONLAR (2026-11-29, metamorfik tohum 21): Yuvarlat'ın teğet noktasında Teğet ikonu ile Çakışık karesi AYNI
     // yerde; float "<" seçimi yuvarlamaya bırakıyordu (aynalı çizimde öbürü silindi). Aday ancak en iyiden sameTol'dan fazla
     // yakınsa yer değiştirir → eşitlikte tarama sırasının ilki kalır (en son eklenen geometrik kısıt, sonra grup).
     const float sameTol = 0.02f * tol;
-    auto better = [&](float d2) {
+    // Simge ile sayı (2026-12-23, yine tohum 21): sayının bütün kutusu hedef ve içinde uzaklık 0; üstüne bindiği simgenin tam
+    // ortasına dokununca bile sayı seçiliyordu (küçük yuvarlatmada Teğet yerine yarıçap silinirdi). ÇİZİLMİŞ simgenin içine
+    // dokunulduysa simge kazanır; sayının geri kalanı yine sayıyı seçer.
+    enum Kind { NOTHING, SYMBOL, NUMBER, DIM_LINE };
+    Kind bestKind = NOTHING;
+    bool bestInside = false;
+    auto better = [&](float d2, Kind kind, float half = 0.f) {
         if (d2 >= tol * tol) return false;
-        if (bestGeom < 0 && bestCoin < 0) return true;
-        const float d = std::sqrt(d2), bd = std::sqrt(bestD2);
-        return d < bd - sameTol;
+        const bool inside = kind == SYMBOL && d2 <= half * half;
+        bool win;
+        if (bestKind == NOTHING) win = true;
+        else if (kind == NUMBER && bestInside) win = false;
+        else if (inside && bestKind == NUMBER) win = true;
+        else win = std::sqrt(d2) < std::sqrt(bestD2) - sameTol;
+        if (win) { bestKind = kind; bestInside = inside; }
+        return win;
     };
 
     // Geometrik + boyutsal kısıtlamalar. Sondan başa: üst üste binen ikonlarda
@@ -1535,33 +1549,60 @@ bool ModeDispatcher::handleDeleteConstraintMode(GLESRenderer* r, float worldX, f
         // Kısıtlama Listesi'nden GİZLENMİŞ kısıtlama hedeflenemez: ekranda ikonu yok,
         // ona dokunmak "görünmeyen bir şeyi sildim" sürprizi olurdu. Gizli bir
         // kısıtlamayı silmek için panelin kendi çöp kutusu var.
-        if (gc.hidden) continue;
+        if (constraint_view::isHidden(gc)) continue;
         for (int side = 0; side < 2; ++side) {
             float ax, ay;
             if (!r->constraintIconAnchor(gc, side, ax, ay)) continue;
             float dx = ax - worldX, dy = ay - worldY;
             float d2 = dx * dx + dy * dy;
-            if (better(d2)) { bestD2 = d2; bestGeom = i; bestCoin = -1; }
+            const float h = 4.0f / r->zoomLevel;
+            if (better(d2, gc.type >= GC_LENGTH && gc.type <= GC_ANGLE ? DIM_LINE : SYMBOL, h)) {
+                bestD2 = d2; bestGeom = i; bestCoin = -1;
+                out.minX = ax - h; out.maxX = ax + h; out.minY = ay - h; out.maxY = ay + h;
+            }
+        }
+        // Ölçünün SAYISI da hedef (2026-12-22): çapa ölçü çizgisinin ortası; sayı ondan paydan (8 px) uzağa yazılınca
+        // sayıya tam dokunmak ıskalıyordu. Düzenleme ve sürükleme de bu kutuya bakar (hitTestDimensionAt).
+        DimensionLabelLayout::Box lb;
+        if (!ConstraintHitTester::isChamferOwnAngle(gc) && DimensionLabelLayout::labelBox(r->box, gc, r->zoomLevel, lb)) {
+            const float dx = std::clamp(worldX, lb.minX, lb.maxX) - worldX, dy = std::clamp(worldY, lb.minY, lb.maxY) - worldY;
+            const float d2 = dx * dx + dy * dy;
+            if (better(d2, NUMBER)) {
+                bestD2 = d2; bestGeom = i; bestCoin = -1;
+                out.minX = lb.minX; out.maxX = lb.maxX; out.minY = lb.minY; out.maxY = lb.maxY;
+            }
         }
     }
     // Çakışıklık grupları (kırmızı kare). Grup konumu = ilk üyenin grip'i;
     // tüm üyeler zaten AYNI konumda olduğu için hangisi olduğu fark etmez.
     for (int i = (int)r->box->coincidentGroups.size() - 1; i >= 0; --i) {
         const auto& g = r->box->coincidentGroups[i];
-        if (g.hidden || g.members.empty()) continue;   // gizli grup hedeflenemez
+        if (constraint_view::isHidden(g) || g.members.empty()) continue;   // gizli grup hedeflenemez
         double mxd, myd;
         if (!r->box->getGripPosition(g.members[0].first, g.members[0].second, mxd, myd)) continue;
         const float mx = static_cast<float>(mxd), my = static_cast<float>(myd);
         float dx = mx - worldX, dy = my - worldY;
         float d2 = dx * dx + dy * dy;
-        if (better(d2)) { bestD2 = d2; bestCoin = i; bestGeom = -1; }
+        const float h = 2.6f / r->zoomLevel;
+        if (better(d2, SYMBOL, h)) {
+            bestD2 = d2; bestCoin = i; bestGeom = -1;
+            out.minX = mx - h; out.maxX = mx + h; out.minY = my - h; out.maxY = my + h;
+        }
     }
 
     if (bestGeom < 0 && bestCoin < 0) return false; // hiçbir ikona isabet yok
 
     // Asıl silme GL thread'ine ertelenir (reloadGPU + pushState orada güvenli)
-    r->pendingDeleteGeomIndex = bestGeom;
-    r->pendingDeleteCoincidentIndex = bestCoin;
+    out.kind = AimTarget::CONSTRAINT;
+    out.geom = bestGeom; out.coincident = bestCoin;
+    return true;
+}
+
+bool ModeDispatcher::handleDeleteConstraintMode(GLESRenderer* r, float worldX, float worldY) {
+    AimTarget hit;
+    if (!findConstraintAt(r, worldX, worldY, hit)) return false;
+    r->pendingDeleteGeomIndex = hit.geom;
+    r->pendingDeleteCoincidentIndex = hit.coincident;
     return true;
 }
 

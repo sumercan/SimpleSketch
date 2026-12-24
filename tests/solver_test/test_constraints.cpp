@@ -1682,6 +1682,88 @@ static void test_ordinary_tangent_still_moves_the_circle_not_the_line() {
           "Daire çizimin içinde kalmalı");
 }
 
+// Kullanıcı telefonda (2026-12-23): Paralel iki çizgiden üsttekini ucundan birkaç tur çevirince alttaki noktaya indi (her karede
+// boy × cos(dönüş)). Hız = kare başına derece; sonra ters yöne aynı tur: başlangıca dönmeli.
+static void test_rotating_a_parallel_line_does_not_shrink_the_other() {
+    printf("test_rotating_a_parallel_line_does_not_shrink_the_other\n");
+    for (int variant = 0; variant < 4; ++variant)       // 0 iki sol uç sabit, 1 alttaki serbest, 2 köşesinde serbest çizgi, 3 Açı
+        for (double step : {1.0, 10.0, 20.0}) {
+            ShapeBox box;
+            Line* up = box.create_line(-60, 20, 60, 20, 1, .7f, .7f, .7f);
+            Line* lo = variant == 3 ? box.create_line(-60, -20, -60, -140, 1, .7f, .7f, .7f)
+                                    : box.create_line(-60, -20, 60, -20, 1, .7f, .7f, .7f);
+            bool ok = box.addFixedPoint(up, START_POINT, -60, 20);
+            if (variant != 1) ok = box.addFixedPoint(lo, START_POINT, -60, -20) && ok;
+            if (variant == 2) ok = box.addCoincident(lo, END_POINT, box.create_line(60, -20, 90, 40, 1, .7f, .7f, .7f), START_POINT) && ok;
+            ok = (variant == 3 ? box.addAngle(up, lo, CMC_GRIP, 270) : box.addParallel(up, lo)) && ok;
+            check(ok, "Kısıtlar kurulmalı");
+            const double x1 = lo->x1, y1 = lo->y1, x2 = lo->x2, y2 = lo->y2;
+            double worst = 0, hard = 0;
+            DeviceDrag d = deviceDragBegin(box, up, END_POINT, 60, 20);
+            const int n = (int)std::lround(3 * 360 / step);
+            for (int k = 1; k <= 2 * n; ++k) {
+                const double g = (k <= n ? k : 2 * n - k) * step * M_PI / 180;
+                deviceDragFrame(d, (float)(-60 + 120 * std::cos(g)), (float)(20 + 120 * std::sin(g)));
+                worst = std::max(worst, std::fabs(lineLen(lo) - 120)); hard = std::max(hard, hardResidualMax(box, up));
+            }
+            const double back = std::max(std::hypot(lo->x1 - x1, lo->y1 - y1), std::hypot(lo->x2 - x2, lo->y2 - y2));
+            printf("  tür %d, %2.0f°/kare: boy sapması %.1e, geri dönüş %.1e, sert artık %.1e, ret %d\n", variant, step, worst, back, hard, d.rejected);
+            // Eksene tam gelen karede tutulan uç parmağın 4e-5 gerisinde kalabiliyor (2. faz, eskiden de; birikmez): paya eklenir.
+            const double lag = std::hypot(up->x2 - 60, up->y2 - 20);
+            check(worst < 1e-6 && back < 1e-6 + 2 * lag && lag < 1e-4, "Üstteki çevrilince alttakinin boyu değişmez, geri çevrilince başlangıca döner");
+            check(hard < 1e-9 && d.rejected == 0, "Kısıtlar her karede tam");
+        }
+}
+
+// Teğet'te serbest daire en kısa yoldan (referansa dik) gider, boyu değişmez (2026-12-23). Eskiden 8° eğik çizgide 40 birimlik
+// boşluk daireyi 93 birim yana kaydırıyor, yatayda da yarıçapı 20 → 40 yapıyordu.
+static void test_tangent_takes_the_shortest_path() {
+    printf("test_tangent_takes_the_shortest_path\n");
+    double worst = 0; bool all = true;
+    for (double deg : {0.0, 3.0, 8.0, 20.0, 45.0, 90.0, 120.0, 172.0})
+        for (double gap : {2.0, 40.0, -8.0})
+            for (int variant = 0; variant < 4; ++variant) {      // 1: ters seçim sırası, 2: ölçülü yarıçap, 3: eş merkezli daire
+                ShapeBox box;
+                const double c = std::cos(deg * M_PI / 180), s = std::sin(deg * M_PI / 180);
+                Line* l = box.create_line(-100 * c, -100 * s, 100 * c, 100 * s, 1, .7f, .7f, .7f);
+                const double x0 = -25 * c - (20 + gap) * s, y0 = -25 * s + (20 + gap) * c;
+                Ring* r = box.create_ring(x0, y0, 20, 1, 64, .7f, .7f, .7f);
+                Ring* in = nullptr;
+                if (variant == 2) all = box.addRadius(r, 20.0) && all;
+                if (variant == 3) { in = box.create_ring(x0, y0, 8, 1, 64, .7f, .7f, .7f); all = box.addConcentric(r, in) && all; }
+                const double lx1 = l->x1, ly1 = l->y1, lx2 = l->x2, ly2 = l->y2;
+                all = (variant == 1 ? box.addTangent(r, l) : box.addTangent(l, r)) && all;
+                const double ex = x0 + gap * s, ey = y0 - gap * c;
+                worst = std::max({worst, std::hypot(r->x - ex, r->y - ey), std::fabs((double)r->radius - 20),
+                                  std::hypot(l->x1 - lx1, l->y1 - ly1), std::hypot(l->x2 - lx2, l->y2 - ly2)});
+                if (in) worst = std::max({worst, std::hypot(in->x - ex, in->y - ey), std::fabs((double)in->radius - 8)});
+            }
+    for (double deg : {3.0, 8.0, 45.0, 150.0}) {                  // daire-daire: merkezler doğrusu boyunca
+        ShapeBox box;
+        const double c = std::cos(deg * M_PI / 180), s = std::sin(deg * M_PI / 180);
+        Ring* p = box.create_ring(5, 7, 20, 1, 64, .7f, .7f, .7f);
+        Ring* q = box.create_ring(5 + 55 * c, 7 + 55 * s, 15, 1, 64, .7f, .7f, .7f);
+        all = box.addTangent(p, q) && all;
+        worst = std::max({worst, std::hypot(q->x - (5 + 35 * c), q->y - (7 + 35 * s)), std::fabs((double)q->radius - 15),
+                          std::hypot(p->x - 5, p->y - 7), std::fabs((double)p->radius - 20)});
+    }
+    printf("  en büyük sapma %.1e\n", worst);
+    check(all, "Teğet: hepsi kabul");
+    check(worst < 1e-6, "Teğet: daire en kısa yoldan gelir, boyu ve referans değişmez");
+}
+
+// İki ayrı çizgi arasına daire: ikinci teğet, birinci çizgiyi sürüklememeli.
+static void test_second_tangent_does_not_drag_the_first_line() {
+    printf("test_second_tangent_does_not_drag_the_first_line\n");
+    ShapeBox box;
+    Line* lo = box.create_line(-100, -50, 100, -50, 1, .7f, .7f, .7f);
+    Line* up = box.create_line(-100, 50, 100, 50, 1, .7f, .7f, .7f);
+    Ring* r = box.create_ring(0, -20, 20, 1, 64, .7f, .7f, .7f);
+    check(box.addTangent(lo, r) && box.addTangent(up, r), "İki teğet de kabul");
+    check(std::fabs(lo->y1 + 50) < 1e-6 && std::fabs(lo->y2 + 50) < 1e-6 && std::fabs(up->y1 - 50) < 1e-6, "Çizgiler yerinde");
+    check(std::fabs((double)r->radius - 50) < 1e-6 && std::fabs(r->y) < 1e-6, "Daire araya oturur");
+}
+
 
 // İKİNCİ daire de AYNI çizgiye teğet yapılınca (kullanıcı bildirimi, 2026-09-02,
 // kaçak düzeltmesinden sonra): daire uzağa fırlamıyor ama birincinin TAM ÜSTÜNE
@@ -1944,6 +2026,9 @@ void register_constraints() {
     RUN(test_coincidence_removes_redundant_point_on_shape);
     RUN(test_load_repairs_redundant_point_on_shape);
     RUN(test_ordinary_tangent_still_moves_the_circle_not_the_line);
+    RUN(test_rotating_a_parallel_line_does_not_shrink_the_other);
+    RUN(test_tangent_takes_the_shortest_path);
+    RUN(test_second_tangent_does_not_drag_the_first_line);
     RUN(test_second_circle_tangent_to_same_line_does_not_land_on_the_first);
     RUN(test_two_tangents_pin_the_line_to_the_body);
     RUN(test_unwelded_tangent_corner_is_welded_into_one_point);

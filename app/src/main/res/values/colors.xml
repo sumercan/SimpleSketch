@@ -24,4 +24,11 @@
     <color name="sketch_text_muted">#FF8B9AA8</color>
     <color name="sketch_success">#FF6BDC8C</color>
     <color name="sketch_danger">#FFFF6B6B</color>
+
+    <!-- Kenar cetveli, açık çizim zemininde -->
+    <color name="ruler_light_edge">#FF9AA7B2</color>
+    <color name="ruler_light_text">#FF1C252D</color>
+    <color name="ruler_light_minor">#FF5B6873</color>
+    <color name="ruler_light_axis_x">#FFD32F2F</color>
+    <color name="ruler_light_axis_y">#FF2E8B2E</color>
 </resources>

@@ -21,7 +21,12 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
             1 -> when {
                 edges.size >= 4 -> { host.exitTool(); complete(R.string.tutorial_ok_drawn) }
                 !rectangleArmed() -> askRectangleTool()
-                else -> { show(null, ctx.getString(R.string.tutorial_draw)); overlay.showDrag() }
+                !host.fingerMode -> { show(null, ctx.getString(R.string.tutorial_draw)); overlay.showDrag() }
+                else -> {
+                    val a = PointF(overlay.width * 0.24f, overlay.height * 0.36f); val b = PointF(overlay.width * 0.8f, overlay.height * 0.56f)
+                    show(null, ctx.getString(if (placedPoints == 0) R.string.tutorial_draw_aim_1 else R.string.tutorial_draw_aim_2))
+                    if (placedPoints == 0) overlay.showAim(listOf(a)) else overlay.showAim(listOf(lastAim ?: a, b), TutorialOverlay.Ghost.RECT)
+                }
             }
             2 -> if (dims.isNotEmpty()) complete(R.string.tutorial_ok_length)
                  else askLength(edges.filter { it.horizontal }.minByOrNull { it.y }, R.string.tutorial_length_first)
@@ -46,9 +51,9 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
                 suggestedValue = target
                 if (host.mode != 3) host.exitTool()     // çift dokunma yalnız araç seçili değilken çalışır
                 show(null, ctx.getString(R.string.tutorial_edit, shortNumber(dim.value), target))
-                edges.firstOrNull { it.index == dim.shapeIndex }?.let { e -> findLabel(e, dim.gcIndex)?.let { overlay.showPoint(it, TutorialOverlay.Tap.DOUBLE) } }
+                edges.firstOrNull { it.index == dim.shapeIndex }?.let { e -> findDimensionLabel(e.mx, e.my, e.horizontal, dim.gcIndex)?.let { overlay.showPoint(it, TutorialOverlay.Tap.DOUBLE) } }
             }
-            else -> finishCard(R.string.tutorial_finish, R.string.tutorial_next_tools) { host.startToolsTutorial() }
+            else -> finishPractice(Guide.FIRST, ctx.getString(R.string.tutorial_finish))
         }
     }
 
@@ -87,20 +92,6 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
         }
         edges to dims
     } catch (_: Exception) { null }
-
-    /** Ölçü YAZISININ ekrandaki yeri: yerleşim native'de; kenarın çevresi hitTestDimensionAt ile taranır. */
-    private fun findLabel(e: Edge, gcIndex: Int): PointF? {
-        val c = host.worldToScreen(e.mx, e.my) ?: return null
-        val hits = ArrayList<PointF>()
-        var d = -90f
-        while (d <= 90f) {
-            val p = if (e.horizontal) PointF(c.x, c.y + d * dp) else PointF(c.x + d * dp, c.y)
-            if (host.nativeLib.hitTestDimensionAt(p.x, p.y) == gcIndex) hits.add(p)
-            d += 3f
-        }
-        if (hits.isEmpty()) return c
-        return PointF(hits.map { it.x }.average().toFloat(), hits.map { it.y }.average().toFloat())
-    }
 
     private fun shortNumber(v: Double) =
         BigDecimal(v).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

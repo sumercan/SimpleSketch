@@ -42,10 +42,10 @@ object SketchDialogs {
         MaterialAlertDialogBuilder(context, R.style.Theme_SimpleSketch_Dialog)
 
     /**
-     * "Nasıl Kullanılır": açılış ekranındaki "?" ve çizim ekranının ≡ menüsü. Uzun metin yerine iki seçenek
-     * (2026-12-16, kullanıcı kararı): rehberli alıştırmalar ([Tutorial]) ve hareket kartları ([GestureGuide]).
+     * "Nasıl Kullanılır": açılış ekranındaki "?" ve çizim ekranının ≡ menüsü. Uzun metin yerine
+     * (2026-12-16, kullanıcı kararı) rehberli alıştırmalar ([Tutorial]) ve hareket kartları ([GestureGuide]). [start] seçileni açar.
      */
-    fun showHelp(context: Context, startTutorial: (tools: Boolean) -> Unit) {
+    internal fun showHelp(context: Context, start: (Intent) -> Unit) {
         val builder = builder(context)
         val ctx = builder.context
         val dp = ctx.resources.displayMetrics.density
@@ -78,8 +78,10 @@ object SketchDialogs {
             list.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = px(12) })
         }
-        option(R.drawable.ic_draw, R.string.help_learn, R.string.help_learn_sub) { startTutorial(false) }
-        option(R.drawable.ic_view, R.string.help_tools, R.string.help_tools_sub) { startTutorial(true) }
+        option(R.drawable.ic_new, R.string.welcome_help, R.string.welcome_help_sub) { start(WelcomeActivity.news(context)) }
+        option(Guide.FIRST.icon, R.string.help_learn, Guide.FIRST.sub) { start(Guide.FIRST.intent(context)) }
+        for (guide in Guide.entries - Guide.FIRST) option(guide.icon, guide.title, guide.sub) { start(guide.intent(context)) }
+        for (group in LessonGroup.entries) option(group.icon, group.title, group.sub) { start(LessonsActivity.intent(context, group)) }
         option(R.drawable.ic_gesture, R.string.help_gestures, R.string.help_gestures_sub) { GestureGuide.show(context) }
         option(R.drawable.ic_info, R.string.about_title, R.string.about_sub) { showAbout(context) }
         dialog.show()

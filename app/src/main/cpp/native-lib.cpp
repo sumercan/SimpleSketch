@@ -1,8 +1,12 @@
+#include <algorithm>
 #include <jni.h>
+#include "constraints/ConstraintVisibility.h"
+#include "utils/CanvasTheme.h"
 #include "core/GLES_Renderer.h"
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
 #include "Utils.h"
+#include <atomic>
 #include <mutex>
 #include "core/SceneLock.h"
 #include <vector>
@@ -13,7 +17,8 @@
 #include "utils/Lang.h"
 
 // Oturum kaydı (storage/SessionRecorder.h): sahneyi değiştiren her çağrı, çağrıdan ÖNCE yazılır (çökmede suçlu dosyada).
-#define REC(...) SessionRecorder::event(__VA_ARGS__)
+// `edit` = SceneEdit (aşağıda): kaydedilen her çağrı kare de istemek ZORUNDA; SceneLock ile yazılan yeni bir çağrı derlenmez.
+#define REC(...) do { (void)edit; SessionRecorder::event(__VA_ARGS__); } while (0)
 static bool g_recBegun = false;   // kayıt bu sahne için başladı mı (açılış / dosya / Temizle yeniden başlatır)
 
 ShapeBox* g_shapeBox = nullptr;
@@ -30,12 +35,43 @@ GLESRenderer* g_renderer = nullptr;
 // Pending load state — veriyi main thread'de depola, GL thread'inde işle
 static std::string g_pendingLoadData;
 static bool g_hasPendingLoad = false;
+static bool g_pendingLoadPractice = false;   // alıştırma sahnesi: ekrana sığdırma yok, sabit görünüm
 static std::mutex g_loadMutex;
 
 // Sahnenin en son DİSKTEKİ hali (açılıştan sonraki ya da son başarılı kayıt).
 // isSceneDirty bununla kıyaslar: değişmemiş bir proje onPause'da yeniden yazılmaz.
 // Sahne kilidi altında okunur/yazılır.
 static std::string g_persistedData;
+
+// ── Yalnız değişince çizim (RENDERMODE_WHEN_DIRTY, 2026-12-21) ──────────────
+// Eskiden boşta da saniyede 60 kare çiziliyordu (Oppo'da ölçüldü: bir çekirdeğin %33-59'u). Artık kare İSTENİR.
+// İstekten sonra birkaç kare daha çizilir: bekleyen işler render() içinde sırayla tüketiliyor, biri öbürünün
+// ürettiğini ancak sonraki karede görebilir. Eskiden sürekli çizim bunu kendiliğinden kapatıyordu.
+static constexpr int kSettleFrames = 2;
+static std::atomic<int> g_settleFrames{0};
+
+static void requestFrame(JNIEnv* env, jobject nativeLib) {
+    static jmethodID method = nullptr;
+    if (method == nullptr) {
+        jclass cls = env->GetObjectClass(nativeLib);
+        method = env->GetMethodID(cls, "onFrameNeeded", "()V");
+        env->DeleteLocalRef(cls);
+    }
+    env->CallVoidMethod(nativeLib, method);
+}
+
+// Ekranı değiştirebilen JNI çağrısının kilidi: sahne kilidini alır, iş bitip kilit BIRAKILINCA kare ister
+// (yapıcı/yıkıcı sırası: _lock önce yıkılır). Yalnız okuyan çağrılar SceneLock kullanır.
+struct FrameRequest {
+    JNIEnv* env; jobject nativeLib;
+    ~FrameRequest() { g_settleFrames = kSettleFrames; requestFrame(env, nativeLib); }
+};
+class SceneEdit {
+    FrameRequest _request;
+    SceneLock _lock;
+public:
+    SceneEdit(JNIEnv* env, jobject nativeLib) : _request{env, nativeLib}, _lock(sceneMutex()) {}
+};
 
 // ShapeBox'ı güvenli bir şekilde döndüren yardımcı fonksiyon
 ShapeBox* getShapeBox() {
@@ -54,7 +90,7 @@ AAssetManager* globalAssetManager = nullptr;
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_onSurfaceCreated(JNIEnv *env, jobject obj) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, obj);
     REC("CREATED");
     // 1. Eğer halihazırda bir renderer varsa, önce onu temizle ve sil
     if (g_renderer != nullptr) {
@@ -73,7 +109,7 @@ Java_com_ms_simplesketch_NativeLib_onSurfaceCreated(JNIEnv *env, jobject obj) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_onSurfaceChanged(JNIEnv *env, jobject obj, jint width, jint height) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, obj);
     SessionRecorder::settings().w = width; SessionRecorder::settings().h = height; REC("SURFACE %d %d", (int)width, (int)height);
     if(g_renderer == nullptr) return;
     g_renderer->setReady(false);
@@ -86,12 +122,13 @@ Java_com_ms_simplesketch_NativeLib_onSurfaceChanged(JNIEnv *env, jobject obj, ji
     LOGD("Ekran Döndürüldü.");
 }
 
-// Her karede (saniyede 60 kez) çalışır
+// Yalnız kare istenince çalışır (bkz. SceneEdit)
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_onDrawFrame(JNIEnv *env, jobject obj) {
     SceneLock lock(sceneMutex());
     BasicShape::flushDeferredGPUDeletes();   // yıkıcıların biriktirdiği VAO / VBO'lar (GL thread)
+    bool practice = false;
     bool justLoaded = false;
     {
         std::lock_guard<std::mutex> lock(g_loadMutex);
@@ -108,13 +145,14 @@ Java_com_ms_simplesketch_NativeLib_onDrawFrame(JNIEnv *env, jobject obj) {
             g_persistedData = getShapeBox()->save();
             g_pendingLoadData.clear();
             g_hasPendingLoad = false;
+            practice = g_pendingLoadPractice;
             justLoaded = true;
         }
     }
     // Açılan çizimi ekrana sığdır (kullanıcı isteği 2026-09-03). g_loadMutex
     // bırakıldıktan sonra: o kilidi gereğinden uzun tutmayalım.
     if (justLoaded && g_renderer != nullptr) {
-        g_renderer->zoomToFit();
+        if (practice) g_renderer->resetView(); else g_renderer->zoomToFit();
     }
     // Oturum kaydı: dosya açılınca (yeniden hesaplanmış + ekrana sığdırılmış hâliyle) ya da ilk karede BAŞTAN başlar.
     if (SessionRecorder::enabled() && (justLoaded || !g_recBegun)) {
@@ -125,6 +163,8 @@ Java_com_ms_simplesketch_NativeLib_onDrawFrame(JNIEnv *env, jobject obj) {
         g_renderer->render();
     }
     SessionRecorder::frame(getShapeBox(), g_renderer);   // eşik aşıldıysa güvenli karede kaydı döndürür
+    if (justLoaded) g_settleFrames = kSettleFrames;
+    if (g_settleFrames > 0) { --g_settleFrames; requestFrame(env, obj); }
 }
 
 // Asset manager köprü fonksiyon
@@ -143,7 +183,7 @@ Java_com_ms_simplesketch_NativeLib_initAssetManager(JNIEnv *env, jobject obj, jo
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_handleTouch(JNIEnv *env, jobject obj, jint action, jfloat x, jfloat y) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, obj);
     REC("T %d %.9g %.9g", (int)action, x, y);
     if(g_renderer == nullptr) return;
     g_renderer->handleTouch(action, x, y);
@@ -151,8 +191,17 @@ Java_com_ms_simplesketch_NativeLib_handleTouch(JNIEnv *env, jobject obj, jint ac
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_aimTouch(JNIEnv *env, jobject obj, jint phase, jfloat x, jfloat y) {
+    SceneEdit edit(env, obj);
+    REC("AIM %d %.9g %.9g", (int)phase, x, y);
+    if (g_renderer == nullptr) return;
+    g_renderer->aimTouch(phase, x, y);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_cancelActiveGesture(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("CANCEL");
     if (g_renderer == nullptr) return;
     g_renderer->cancelActiveGesture();
@@ -161,7 +210,7 @@ Java_com_ms_simplesketch_NativeLib_cancelActiveGesture(JNIEnv *env, jobject thiz
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_deselectAll(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DESELECT");
     if (g_renderer == nullptr) return;
     g_renderer->deselectAll();
@@ -228,7 +277,7 @@ Java_com_ms_simplesketch_NativeLib_isPendingScaleRequest(JNIEnv *env, jobject th
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_applyScaleValue(JNIEnv *env, jobject thiz, jdouble value, jboolean copy) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("SCALE %.17g %d", value, copy == JNI_TRUE ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->applyScaleValue(value, copy == JNI_TRUE);
@@ -246,7 +295,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_applyRotateValue(JNIEnv *env, jobject thiz, jdouble angle,
                                                     jint count, jboolean fullCircle) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("ROTATE %.17g %d %d", angle, (int)count, fullCircle == JNI_TRUE ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->applyRotateValue(angle, (int)count, fullCircle == JNI_TRUE);
@@ -255,7 +304,7 @@ Java_com_ms_simplesketch_NativeLib_applyRotateValue(JNIEnv *env, jobject thiz, j
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_applyDimensionValue(JNIEnv *env, jobject thiz, jdouble value) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DIM %.17g", value);
     if (g_renderer == nullptr) return;
     g_renderer->applyDimensionValue(value);
@@ -264,7 +313,7 @@ Java_com_ms_simplesketch_NativeLib_applyDimensionValue(JNIEnv *env, jobject thiz
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_cancelDimensionRequest(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DIMCANCEL");
     if (g_renderer == nullptr) return;
     g_renderer->cancelDimensionRequest();
@@ -305,7 +354,7 @@ Java_com_ms_simplesketch_NativeLib_getPendingFixedPointDefaultY(JNIEnv *env, job
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_applyFixedPointValue(JNIEnv *env, jobject thiz, jdouble x, jdouble y) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("FIXED %.17g %.17g", x, y);
     if (g_renderer == nullptr) return;
     g_renderer->applyFixedPointValue(x, y);
@@ -314,7 +363,7 @@ Java_com_ms_simplesketch_NativeLib_applyFixedPointValue(JNIEnv *env, jobject thi
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_cancelFixedPointRequest(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("FIXEDCANCEL");
     if (g_renderer == nullptr) return;
     g_renderer->cancelFixedPointRequest();
@@ -331,7 +380,7 @@ Java_com_ms_simplesketch_NativeLib_hitTestDimensionAt(JNIEnv *env, jobject thiz,
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_beginDimensionDrag(JNIEnv *env, jobject thiz, jint gcIndex) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DDBEGIN %d", (int)gcIndex);
     if (g_renderer == nullptr) return;
     g_renderer->beginDimensionDrag(gcIndex);
@@ -340,7 +389,7 @@ Java_com_ms_simplesketch_NativeLib_beginDimensionDrag(JNIEnv *env, jobject thiz,
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_updateDimensionDrag(JNIEnv *env, jobject thiz, jfloat x, jfloat y) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DDMOVE %.9g %.9g", x, y);
     if (g_renderer == nullptr) return;
     g_renderer->updateDimensionDrag(x, y);
@@ -349,7 +398,7 @@ Java_com_ms_simplesketch_NativeLib_updateDimensionDrag(JNIEnv *env, jobject thiz
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_endDimensionDrag(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DDEND");
     if (g_renderer == nullptr) return;
     g_renderer->endDimensionDrag();
@@ -358,7 +407,7 @@ Java_com_ms_simplesketch_NativeLib_endDimensionDrag(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_beginDimensionEdit(JNIEnv *env, jobject thiz, jint gcIndex) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DEDIT %d", (int)gcIndex);
     if (g_renderer == nullptr) return;
     g_renderer->beginDimensionEdit(gcIndex);
@@ -368,7 +417,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_handleZoom(JNIEnv* env, jobject thiz,
         jfloat focalX, jfloat focalY, jfloat scale_factor) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("ZOOM %.9g %.9g %.9g", focalX, focalY, scale_factor);
     if(g_renderer == nullptr) return;
     g_renderer->handleZoom(focalX, focalY, scale_factor);
@@ -376,7 +425,7 @@ Java_com_ms_simplesketch_NativeLib_handleZoom(JNIEnv* env, jobject thiz,
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setMode(JNIEnv *env, jobject thiz, jint mode) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().mode = mode; REC("MODE %d", (int)mode);
     if(g_renderer == nullptr) return;
     g_renderer->setMode(mode);
@@ -385,7 +434,7 @@ Java_com_ms_simplesketch_NativeLib_setMode(JNIEnv *env, jobject thiz, jint mode)
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setModeKeepSelection(JNIEnv *env, jobject thiz, jint mode) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().mode = mode; REC("MODEKEEP %d", (int)mode);
     if(g_renderer == nullptr) return;
     g_renderer->setMode(mode, /*clearSelections=*/false);
@@ -393,7 +442,7 @@ Java_com_ms_simplesketch_NativeLib_setModeKeepSelection(JNIEnv *env, jobject thi
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setDrawShape(JNIEnv *env, jobject thiz, jint shape) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().drawShape = shape; REC("SHAPE %d", (int)shape);
     if(g_renderer == nullptr) return;
     g_renderer->setDrawShape(static_cast<DrawShape>(shape));
@@ -402,7 +451,7 @@ Java_com_ms_simplesketch_NativeLib_setDrawShape(JNIEnv *env, jobject thiz, jint 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setPolygonSides(JNIEnv *env, jobject thiz, jint sides) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().sides = sides; REC("SIDES %d", (int)sides);
     if(g_renderer == nullptr) return;
     g_renderer->setPolygonSides(sides);
@@ -427,7 +476,7 @@ Java_com_ms_simplesketch_NativeLib_saveProject(JNIEnv *env, jobject thiz) {
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_ms_simplesketch_NativeLib_loadProject(JNIEnv *env, jobject thiz, jstring data) {
+Java_com_ms_simplesketch_NativeLib_loadScene(JNIEnv *env, jobject thiz, jstring data, jboolean practice) {
     // Veri kullanıcının seçtiği HERHANGİ bir dosyadan gelebilir: önce burada,
     // eşzamanlı olarak denetlenir (bkz. JsonSerializer::validate). Geçersizse
     // hiçbir şey kuyruğa alınmaz ve false döner — çağıran bu dosyayı mevcut
@@ -443,7 +492,9 @@ Java_com_ms_simplesketch_NativeLib_loadProject(JNIEnv *env, jobject thiz, jstrin
         std::lock_guard<std::mutex> lock(g_loadMutex);
         g_pendingLoadData = std::move(str);
         g_hasPendingLoad = true;
+        g_pendingLoadPractice = practice;
     }
+    FrameRequest{env, thiz};   // yükleme bir sonraki karede uygulanır (onDrawFrame)
     return JNI_TRUE;
 }
 
@@ -472,7 +523,7 @@ Java_com_ms_simplesketch_NativeLib_markPersisted(JNIEnv *env, jobject thiz, jstr
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_clearProject(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     getShapeBox()->clear();
     getShapeBox()->pushState();
     if (g_renderer != nullptr) {
@@ -496,25 +547,33 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setConstraintHidden(JNIEnv *env, jobject thiz,
                                                       jchar kind, jint index, jboolean hidden) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("HIDE %d %d %d", (int)kind, (int)index, hidden == JNI_TRUE ? 1 : 0);
     // Gizleme yalnızca GÖRSEL: çözücü çalıştırılmaz, geçmişe adım eklenmez.
     getShapeBox()->setConstraintHidden((char)kind, (int)index, hidden == JNI_TRUE);
 }
 
+// Görünüm: constraint_view::Mode. Okunanı Kotlin düğmede gösterir (tek göz CUSTOM'a geçirebilir).
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_ms_simplesketch_NativeLib_setAllConstraintsHidden(JNIEnv *env, jobject thiz, jboolean hidden) {
+Java_com_ms_simplesketch_NativeLib_setConstraintView(JNIEnv *env, jobject thiz, jint mode) {
+    SceneEdit edit(env, thiz);
+    SessionRecorder::settings().consView = mode; REC("CVIEW %d", (int)mode);
+    constraint_view::mode = static_cast<constraint_view::Mode>(mode);
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_ms_simplesketch_NativeLib_getConstraintView(JNIEnv *env, jobject thiz) {
     SceneLock lock(sceneMutex());
-    REC("HIDEALL %d", hidden == JNI_TRUE ? 1 : 0);
-    getShapeBox()->setAllConstraintsHidden(hidden == JNI_TRUE);
+    return constraint_view::mode;
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_ms_simplesketch_NativeLib_removeConstraintAt(JNIEnv *env, jobject thiz,
                                                      jchar kind, jint index) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("RMCON %d %d", (int)kind, (int)index);
     // Silme GEOMETRİYİ değiştirebilir (kısıtlama kalkınca çözücü yeniden dengeler),
     // bu yüzden GPU tazelenir ve geçmişe bir adım eklenir.
@@ -530,7 +589,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_selectShapesOfConstraint(JNIEnv *env, jobject thiz,
                                                            jchar kind, jint index) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("SELCON %d %d", (int)kind, (int)index);
     getShapeBox()->selectShapesOfConstraint((char)kind, (int)index);
 }
@@ -538,7 +597,7 @@ Java_com_ms_simplesketch_NativeLib_selectShapesOfConstraint(JNIEnv *env, jobject
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_recalculateAll(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("RECALC");
     // "Yeniden Hesapla" menü komutu. GL thread'inden (queueEvent) çağrılır — geometri
     // değiştiği için tamponlar da tazelenmeli; pushState geçmişe bir adım ekler ki
@@ -551,7 +610,7 @@ Java_com_ms_simplesketch_NativeLib_recalculateAll(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_zoomToFit(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("FIT");
     // "Ekrana Sığdır" menü komutu. Kayıtlı bir proje AÇILIRKEN zaten otomatik
     // çalışıyor (bkz. onDrawFrame); bu, kullanıcının istediği an tekrar
@@ -564,7 +623,7 @@ Java_com_ms_simplesketch_NativeLib_zoomToFit(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setBottomInset(JNIEnv *env, jobject thiz, jfloat px) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     if (g_renderer == nullptr) return;
     REC("INSET %.9g %.9g", g_renderer->getBottomInset(), px);
     g_renderer->setBottomInset(px);
@@ -573,7 +632,7 @@ Java_com_ms_simplesketch_NativeLib_setBottomInset(JNIEnv *env, jobject thiz, jfl
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_deleteSelected(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("DELETE");
     getShapeBox()->deleteSelected();
     if (g_renderer != nullptr) {
@@ -583,10 +642,37 @@ Java_com_ms_simplesketch_NativeLib_deleteSelected(JNIEnv *env, jobject thiz) {
 }
 
 extern "C"
+JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_dragSelection(JNIEnv *env, jobject thiz, jint action, jfloat x, jfloat y) {
+    SceneEdit edit(env, thiz);
+    REC("HANDLE %d %.9g %.9g", (int)action, x, y);
+    if (g_renderer != nullptr) g_renderer->dragSelection(action, x, y);
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_ms_simplesketch_NativeLib_getSelectionBox(JNIEnv *env, jobject thiz, jdoubleArray out) {
+    double v[5];
+    {
+        SceneLock lock(sceneMutex());
+        if (g_renderer == nullptr || !g_renderer->getSelectionBox(v)) return JNI_FALSE;
+    }
+    env->SetDoubleArrayRegion(out, 0, 5, v);
+    return JNI_TRUE;
+}
+
+extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_ms_simplesketch_NativeLib_isTouchOnEmptyCanvas(JNIEnv *env, jobject thiz) {
     SceneLock lock(sceneMutex());
     return g_renderer != nullptr && g_renderer->isTouchOnEmptyCanvas() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_ms_simplesketch_NativeLib_isDraggingGrip(JNIEnv *env, jobject thiz) {
+    SceneLock lock(sceneMutex());
+    return g_renderer != nullptr && g_renderer->isDraggingGrip() ? JNI_TRUE : JNI_FALSE;
 }
 
 // Basılı tutma menüsü: 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var.
@@ -596,14 +682,18 @@ Java_com_ms_simplesketch_NativeLib_getEditState(JNIEnv *env, jobject thiz) {
     SceneLock lock(sceneMutex());
     ShapeBox* box = getShapeBox();
     int state = (box->history.undoStack.size() > 1 ? 1 : 0) | (box->history.redoStack.empty() ? 0 : 2);
-    for (auto* s : box->shapes) if (s->isSelected()) { state |= 4; break; }
-    return state;
+    int selected = 0;
+    for (auto* s : box->shapes) if (s->isSelected()) ++selected;
+    if (selected > 0) state |= 4;
+    if (g_renderer != nullptr && g_renderer->drawing()->sequenceActive()) state |= 1 << 11;
+    if (g_renderer != nullptr) state |= std::min(g_renderer->drawing()->placedPoints(), 3) << 12;   // yarım şeklin konmuş noktaları
+    return state | (std::min(selected, 255) << 3);
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_ms_simplesketch_NativeLib_toggleConstructionSelected(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     // Seçim yoksa false: çağıran (çizim şeridinin ilk düğmesi) o zaman çizim modunu değiştirir.
     bool any = false;
     for (auto* sh : getShapeBox()->shapes) any = any || sh->isSelected();
@@ -618,7 +708,7 @@ Java_com_ms_simplesketch_NativeLib_toggleConstructionSelected(JNIEnv *env, jobje
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setConstructionMode(JNIEnv *env, jobject thiz, jboolean on) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().consMode = on ? 1 : 0; REC("CONSMODE %d", on ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->setConstructionMode(on);
@@ -634,7 +724,7 @@ Java_com_ms_simplesketch_NativeLib_getSelectedShapeInfo(JNIEnv *env, jobject thi
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_undoProject(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("UNDO");
     getShapeBox()->undo();
     if (g_renderer != nullptr) g_renderer->onSceneReplaced();
@@ -643,7 +733,7 @@ Java_com_ms_simplesketch_NativeLib_undoProject(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_redoProject(JNIEnv *env, jobject thiz) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     REC("REDO");
     getShapeBox()->redo();
     if (g_renderer != nullptr) g_renderer->onSceneReplaced();
@@ -652,7 +742,7 @@ Java_com_ms_simplesketch_NativeLib_redoProject(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setShowConstruction(JNIEnv *env, jobject thiz, jboolean show) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().showCons = show ? 1 : 0; REC("SHOWCONS %d", show ? 1 : 0);
     // Bayrak RENDERER'da değil ShapeBox/Shape'te durur: görünürlük hit-test'i de
     // etkiliyor ve o yol renderer'ı görmüyor (bkz. Shape::showConstruction). Bu
@@ -663,7 +753,7 @@ Java_com_ms_simplesketch_NativeLib_setShowConstruction(JNIEnv *env, jobject thiz
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setSnapEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().snap = enabled ? 1 : 0; REC("SNAP %d", enabled ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->setSnapEnabled(enabled);
@@ -673,7 +763,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setSnapTypes(JNIEnv *env, jobject thiz,
                                                 jboolean pointSnap, jboolean angleSnap) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().pointSnap = pointSnap ? 1 : 0; SessionRecorder::settings().angleSnap = angleSnap ? 1 : 0; REC("SNAPTYPES %d %d", pointSnap ? 1 : 0, angleSnap ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->setSnapTypes(pointSnap, angleSnap);
@@ -682,10 +772,18 @@ Java_com_ms_simplesketch_NativeLib_setSnapTypes(JNIEnv *env, jobject thiz,
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setGridEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().grid = enabled ? 1 : 0; REC("GRID %d", enabled ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->setGridEnabled(enabled);
+}
+
+// Tuval zemini (0xRRGGBB). Renderer'dan bağımsız saklanır: yüzey yeniden kurulunca da geçerli.
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_setCanvasBackground(JNIEnv *env, jobject thiz, jint rgb) {
+    SceneEdit edit(env, thiz);
+    canvas_theme::background() = {((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f};
 }
 
 extern "C"
@@ -703,7 +801,7 @@ Java_com_ms_simplesketch_NativeLib_getRulerView(JNIEnv *env, jobject thiz, jdoub
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_setOrthoEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
-    SceneLock lock(sceneMutex());
+    SceneEdit edit(env, thiz);
     SessionRecorder::settings().ortho = enabled ? 1 : 0; REC("ORTHO %d", enabled ? 1 : 0);
     if (g_renderer == nullptr) return;
     g_renderer->setOrthoEnabled(enabled);

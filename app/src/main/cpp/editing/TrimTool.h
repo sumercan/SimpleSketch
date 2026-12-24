@@ -29,6 +29,8 @@ public:
                                    std::vector<std::pair<Shape*, ShapeType>>& out, double& outX, double& outY);
 
     static bool trimAt(ShapeBox* box, Shape* target, double worldX, double worldY);
+    // Kırpılırsa gidecek aralık (çizgide 0..1, yayda başından açı, dairede açı). Sahneyi değiştirmez.
+    static bool goneSpan(ShapeBox* box, Shape* target, double worldX, double worldY, double& from, double& to);
 
     // Bir nokta bu şeklin ÜZERİNDE mi (segment/yay SINIRLARI dahil)? Kırpma bunu
     // GC_POINT_ON_SHAPE'i hangi parçaya taşıyacağını seçmek için kullanıyor; teğetlik

@@ -27,6 +27,7 @@ object GestureGuide {
     internal enum class Kind(val text: Int) {
         DRAW(R.string.gesture_draw), ZOOM(R.string.gesture_zoom), PAN(R.string.gesture_pan),
         EXIT_TOOL(R.string.gesture_exit_tool), EDIT_MENU(R.string.gesture_edit_menu),
+        MOVE_SELECTION(R.string.gesture_move_selection),
         EDIT_DIMENSION(R.string.gesture_edit_dimension),
         ICON_HELP(R.string.gesture_icon_help)
     }
@@ -70,7 +71,8 @@ object GestureGuide {
                 override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                     val card = holder.itemView as LinearLayout
                     (card.getChildAt(0) as GestureView).kind = kinds[position]
-                    (card.getChildAt(1) as TextView).setText(kinds[position].text)
+                    (card.getChildAt(1) as TextView).setText(
+                        if (kinds[position] == Kind.DRAW && ViewSettings.fingerMode(ctx)) R.string.gesture_draw_aim else kinds[position].text)
                 }
             }
         }
@@ -151,9 +153,13 @@ internal class GestureView(context: Context) : View(context) {
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.sketch_bg) }
     private val lineIcon = ContextCompat.getDrawable(context, R.drawable.ic_line)!!.mutate()
     private val rectIcon = ContextCompat.getDrawable(context, R.drawable.ic_rect)!!.mutate()
-    private val menuIcons = listOf(R.drawable.ic_undo, R.drawable.ic_redo, R.drawable.ic_trash)
+    private val menuIcons = listOf(R.drawable.ic_undo, R.drawable.ic_redo, R.drawable.ic_select)
         .map { ContextCompat.getDrawable(context, it)!!.mutate() }
+    private val moveIcon = ContextCompat.getDrawable(context, R.drawable.ic_move)!!.mutate()
+    private val trashIcon = ContextCompat.getDrawable(context, R.drawable.ic_trash)!!.mutate()
     private val box = RectF()
+    private val fingerMode = ViewSettings.fingerMode(context)
+    private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.sketch_grip); strokeWidth = 2 * dp }
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }   // cümle zaten altında
 
@@ -172,11 +178,12 @@ internal class GestureView(context: Context) : View(context) {
         canvas.clipRect(box)
         canvas.drawRoundRect(box, 12 * dp, 12 * dp, bg)
         when (kind) {
-            GestureGuide.Kind.DRAW -> draw(canvas, w, h, t)
+            GestureGuide.Kind.DRAW -> if (fingerMode) drawAimed(canvas, w, h, t) else draw(canvas, w, h, t)
             GestureGuide.Kind.ZOOM -> zoom(canvas, w, h, t)
             GestureGuide.Kind.PAN -> pan(canvas, w, h, t)
             GestureGuide.Kind.EXIT_TOOL -> exitTool(canvas, w, h, t)
             GestureGuide.Kind.EDIT_MENU -> editMenu(canvas, w, h, t)
+            GestureGuide.Kind.MOVE_SELECTION -> moveSelection(canvas, w, h, t)
             GestureGuide.Kind.EDIT_DIMENSION -> editDimension(canvas, w, h, t)
             GestureGuide.Kind.ICON_HELP -> iconHelp(canvas, w, h, t)
         }
@@ -196,6 +203,24 @@ internal class GestureView(context: Context) : View(context) {
         val x = lerp(x0, w * 0.75f, k); val y = lerp(y0, h * 0.3f, k)
         if (t > 0.15f) c.drawLine(x0, y0, x, y, shape)
         finger.draw(c, x, y, pressed = t in 0.1f..0.7f, alpha = 1f - ramp(t, 0.8f, 0.9f))
+    }
+
+    /** Parmak modu ([FingerAim]): artı parmağın üstünde; ilk kalkış başlangıcı, ikincisi bitişi koyar. */
+    private fun drawAimed(c: Canvas, w: Float, h: Float, t: Float) {
+        grid(c, w, h, w / 2, h / 2, 28 * dp)
+        val x0 = w * 0.3f; val y0 = h * 0.5f; val x1 = w * 0.72f; val y1 = h * 0.22f
+        val first = t < 0.42f
+        val k = if (first) ramp(t, 0.06f, 0.3f) else ramp(t, 0.5f, 0.78f)
+        val x = if (first) lerp(x0 - 40 * dp, x0, k) else lerp(x0 + 14 * dp, x1, k)
+        val y = if (first) lerp(y0 + 14 * dp, y0, k) else lerp(y0 - 6 * dp, y1, k)
+        val down = t in 0.04f..0.34f || t in 0.46f..0.84f
+        if (t > 0.34f) c.drawCircle(x0, y0, 3 * dp, cross)
+        if (t > 0.46f) c.drawLine(x0, y0, if (t > 0.84f) x1 else x, if (t > 0.84f) y1 else y, shape)
+        if (down) for (s in intArrayOf(-1, 1)) {
+            c.drawLine(x + s * 3 * dp, y, x + s * 14 * dp, y, cross)
+            c.drawLine(x, y + s * 3 * dp, x, y + s * 14 * dp, cross)
+        }
+        finger.draw(c, x, y + 52 * dp, down, 1f - ramp(t, 0.88f, 0.96f))
     }
 
     private fun zoom(c: Canvas, w: Float, h: Float, t: Float) {
@@ -239,12 +264,30 @@ internal class GestureView(context: Context) : View(context) {
             c.drawRoundRect(w / 2 - 84 * dp, cy - 26 * dp, w / 2 + 84 * dp, cy + 26 * dp, 14 * dp, 14 * dp, chip)
             chip.alpha = 255
             menuIcons.forEachIndexed { i, d ->
-                d.setTint(context.getColor(if (i == 2) R.color.sketch_danger else R.color.white))
+                d.setTint(context.getColor(R.color.white))
                 d.alpha = (a * 255).toInt()
                 icon(c, d, w / 2 + (i - 1) * 54 * dp, cy)
             }
         }
         finger.draw(c, w / 2, h * 0.72f, t in 0.12f..0.75f, 1f - ramp(t, 0.8f, 0.9f))
+    }
+
+    /** Seçili çizgi taşı tutamağıyla kayar, çöp kutusu sürüklerken gizlenir ([SelectionButtons]). */
+    private fun moveSelection(c: Canvas, w: Float, h: Float, t: Float) {
+        grid(c, w, h, w / 2, h / 2, 28 * dp)
+        val k = ramp(t, 0.28f, 0.6f) - ramp(t, 0.94f, 1f)
+        val dx = lerp(-34 * dp, 34 * dp, k); val dy = lerp(18 * dp, -18 * dp, k)
+        val x = w / 2 + dx; val y = h * 0.32f + dy
+        c.drawLine(x - 44 * dp, y + 12 * dp, x + 44 * dp, y - 12 * dp, cross)
+        val by = y + 58 * dp
+        val down = t in 0.2f..0.66f
+        c.drawCircle(x - 30 * dp, by, 20 * dp, chip)
+        moveIcon.setTint(context.getColor(R.color.sketch_accent)); icon(c, moveIcon, x - 30 * dp, by)
+        if (!down) {
+            c.drawCircle(x + 30 * dp, by, 20 * dp, chip)
+            trashIcon.setTint(context.getColor(R.color.sketch_danger)); icon(c, trashIcon, x + 30 * dp, by)
+        }
+        finger.draw(c, x - 30 * dp, by + 8 * dp, down, ramp(t, 0.06f, 0.16f) - ramp(t, 0.72f, 0.82f))
     }
 
     private fun editDimension(c: Canvas, w: Float, h: Float, t: Float) {

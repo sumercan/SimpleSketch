@@ -29,6 +29,14 @@ public:
     void resetPreview() override;
     bool hasPendingCreate() const override { return pendingCreate; }
     bool holdsState() const override { return pendingCreate || isActive || isDrawing; }
+    bool chainActive() const { return isActive; }
+    int placedPoints() const override { return isActive || isDrawing ? 1 : 0; }
+    glm::dvec2 lastPlaced() const override { return chainStart; }
+    void restartStep() override { currentWorldPos = chainStart; }
+    bool segmentOpen() const { return isDrawing; }
+    // Parmak modu: kalkış zinciri bitirsin mi (-1: parmağın yolundan anla, kalem modu). Kısa parça da çizilebilsin diye
+    // karar çağıranda.
+    void setEndsChain(int v) { endsChain = v; }
 
 private:
     Basic_Line* previewLine = nullptr;
@@ -45,6 +53,7 @@ private:
     // ilk ölçüde/sürüklemede açılırdı. Uç zincirin başlangıcıyla TAM çakışıyorsa (snap
     // oraya oturttuysa; en az iki segmentten sonra) oraya KAYNAKLANIR ve zincir biter.
     Line* firstLine = nullptr;          // zincirin ilk segmenti (START'ı = zincir başlangıcı)
+    int endsChain = -1;
     int segmentCount = 0;               // zincirdeki segment sayısı
     bool pendingClose = false;          // yeni segment zinciri kapatıyor
 

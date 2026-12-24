@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * "Yardımcı araçlar" alıştırması (1.2.0): Cetvel, Izgara, Snap, Ortho; basılı tutarak geri alma ve silme. Anahtarlar Görünüm
+ * "Yardımcı araçlar" alıştırması (1.2.0): Cetvel, Izgara, Snap, Ortho; basılı tutarak geri alma, çöp kutusuyla silme. Anahtarlar Görünüm
  * kartında olduğu için her adım önce o düğmeyi gösterir. Cetvelin kalıcı ayarına dokunmaz (bkz. MainActivity.setupViewCard).
  */
 internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
@@ -25,11 +25,11 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
 
     override val editCommands get() = when (step) {
         4 -> UNDO
-        5 -> host.nativeLib.getEditState() and SELECTED      // seçim yokken menü açılmaz: silinecek bir şey yok
         else -> 0
     }
 
     override fun tick() {
+        host.allowDelete(step == 5)
         val lines = readLines() ?: return
         when (step) {
             0 -> {
@@ -43,7 +43,7 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
             }
             1 -> if (ready(host.gridRow, R.string.tools_grid_on, lines)) {
                 if (lines.size > linesBefore) complete(R.string.tools_ok_grid)
-                else { show(null, ctx.getString(R.string.tools_grid_draw)); overlay.showLine(at(0.25f, 0.6f), at(0.62f, 0.45f)) }
+                else { show(null, ctx.getString(R.string.tools_grid_draw)); showLine(at(0.25f, 0.6f), at(0.62f, 0.45f)) }
             }
             2 -> if (ready(host.snapRow, R.string.tools_snap_on, lines)) {
                 val added = lines.drop(linesBefore)
@@ -52,7 +52,7 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
                 val from = lines.first().ends.mapNotNull { (x, y) -> host.worldToScreen(x, y) }
                     .maxByOrNull { p -> roomAround(p) } ?: return
                 // Örnek çizgi var olanların üstünden geçmesin: ucuna ve ortasına birlikte bakılır.
-                overlay.showLine(from, SPOTS.map { at(it.first, it.second) }.maxBy {
+                showLine(from, SPOTS.map { at(it.first, it.second) }.maxBy {
                     minOf(clearance(it, lines), 2 * clearance(PointF((from.x + it.x) / 2, (from.y + it.y) / 2), lines, axes = false))
                 })
             }
@@ -61,7 +61,7 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
                 show(null, ctx.getString(R.string.tools_ortho_draw))
                 // Parmak bilerek eğri gider, örnek çizgi düz kalır.
                 val y = listOf(0.42f, 0.52f, 0.66f).maxBy { clearance(at(0.25f, it), lines) }
-                overlay.showLine(at(0.25f, y), at(0.7f, y - 0.04f), at(0.7f, y))
+                showLine(at(0.25f, y), at(0.7f, y - 0.04f), at(0.7f, y))
             }
             4 -> when {
                 host.nativeLib.getEditState() and REDO != 0 -> { linesBefore = lines.size; host.closeEditPopup(); complete(R.string.tools_ok_undo) }
@@ -70,9 +70,8 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
                 else -> askHold(R.string.tools_hold, lines)
             }
             5 -> when {
-                lines.size < linesBefore -> { host.closeEditPopup(); complete(R.string.tools_ok_delete) }
-                host.editPopupOpen -> show(null, ctx.getString(R.string.tools_tap_delete))
-                host.nativeLib.getEditState() and SELECTED != 0 -> askHold(R.string.tools_hold_delete, lines)
+                lines.size < linesBefore -> complete(R.string.tools_ok_delete)
+                host.nativeLib.getEditState() and SELECTED != 0 -> show(host.btnDelete, ctx.getString(R.string.tools_tap_delete))
                 else -> {
                     show(null, ctx.getString(R.string.tools_select))
                     // Ortası ekranda en rahat dokunulan çizgi.
@@ -80,8 +79,14 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
                         .maxByOrNull { roomAround(it) }?.let { overlay.showPoint(it, TutorialOverlay.Tap.SINGLE) }
                 }
             }
-            else -> finishCard(R.string.tools_finish)
+            else -> finishPractice(Guide.TOOLS, ctx.getString(R.string.tools_finish))
         }
+    }
+
+    /** Çizilecek örnek çizgi; parmak modunda önce başlangıç, konunca bitiş gösterilir. */
+    private fun showLine(from: PointF, to: PointF, end: PointF = to) {
+        if (!host.fingerMode) overlay.showLine(from, to, end)
+        else overlay.showAim(if (placedPoints == 0) listOf(from) else listOf(lastAim ?: from, end))
     }
 
     private fun askHold(text: Int, lines: List<Line>) {

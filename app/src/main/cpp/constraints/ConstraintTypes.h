@@ -123,6 +123,8 @@ struct GeometricConstraint {
     // sürüklenebilir/düzenlenebilir kalması hayalet dokunma hedefi olurdu
     // (bkz. GLESRenderer::hitTestDimensionAt ve handleDeleteConstraintMode).
     bool hidden = false;
+    bool pinned = false;   // oto gizlemede yeşilken de görünsün (bkz. ConstraintVisibility.h)
+    bool bulkHidden = false;   // `hidden` "Hepsini gizle"den geldi, kullanıcı bunu tek tek gizlemedi
 
     // OTOMATİK ETİKET YERLEŞİMİ (2026-11-06, kullanıcı isteği: "ölçü etiketleri üst üste
     // biniyor, özellikle çizim alanı küçükse"). `labelOffsetCustom == false` olan bir
@@ -165,6 +167,8 @@ struct CoincidentGroup {
     // ile AYNI anlam: yalnızca kırmızı kare ÇİZİLMEZ, çakışıklık geometriyi kısıtlamaya
     // devam eder.
     bool hidden = false;
+    bool pinned = false;   // oto gizlemede yeşilken de görünsün (bkz. ConstraintVisibility.h)
+    bool bulkHidden = false;   // `hidden` "Hepsini gizle"den geldi, kullanıcı bunu tek tek gizlemedi
     // Sivri çizgi–yay eklemi (tek çizgi ucu + tek yay ucu, teğet kısıtı yok) için: çizginin taşıyıcısı
     // çemberi iki noktada keser; eklem en son açıkça teğet DEĞİLKEN çizginin öbür ucuna YAKIN (+1) mı
     // UZAK (−1) mı kesişimdeydi. 0 = bilinmiyor / eklem değil. Teğetten geçen bir düzenlemeden sonra

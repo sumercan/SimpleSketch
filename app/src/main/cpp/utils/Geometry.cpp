@@ -144,9 +144,12 @@ std::vector<IntersectPoint> Geometry::intersectLineLine(
     double t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
     double u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
 
-    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-        double ix = x1 + t * (x2 - x1);
-        double iy = y1 + t * (y2 - y1);
+    // Uçlarda pay: bir çizginin ucu ötekinin ÜSTÜNDEYSE (Çakışık) çözücü yuvarlaması kadar berisinde kalabilir. Ham 0..1
+    // kontrolü o değmeyi kaçırınca Kırp bir SONRAKİ kesişime kadar siliyordu (2026-12-23, kullanıcı telefonda buldu).
+    double ct, cu;
+    if (clampTOnSegment(t, std::hypot(x2 - x1, y2 - y1), ct) && clampTOnSegment(u, std::hypot(x4 - x3, y4 - y3), cu)) {
+        double ix = x1 + ct * (x2 - x1);
+        double iy = y1 + ct * (y2 - y1);
         result.push_back({ix, iy});
     }
 

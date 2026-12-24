@@ -28,6 +28,9 @@ DXF dosyasına giden yolda hiçbir değer yuvarlanmaz.
   <img src="docs/screenshots/tr/view-card.png" width="160" alt="Görünüm kartı: cetvel, ızgara, snap, ortho ve yardımcı çizgi anahtarları">
   <img src="docs/screenshots/tr/polar-array-flange.png" width="160" alt="7 delikli dairesel dizili flanş">
   <img src="docs/screenshots/tr/spur-gear.png" width="160" alt="Düz dişli profili">
+  <img src="docs/screenshots/tr/hold-menu.png" width="160" alt="Basılı tutma menüsü: geri al, ileri al ve seç">
+  <img src="docs/screenshots/tr/grid-move-delete.png" width="160" alt="Izgara açık; seçili dairenin yanında taşıma okları ve çöp kutusu">
+  <img src="docs/screenshots/tr/settings-backgrounds.png" width="160" alt="Ayarlar: on iki çizim zemini rengi">
 </p>
 
 Soldan sağa: tam kısıtlı bir parça (yeşil = tam kısıtlı), kısıt listesi, Görünüm kartı,

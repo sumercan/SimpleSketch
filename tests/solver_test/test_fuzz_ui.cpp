@@ -12,6 +12,7 @@
 //   SS_FUZZ_SEEDS=N   toplam tohum (varsayılan 0 = atla; 8 parçaya bölünür) — kampanya: tools/fuzz.sh
 //   SS_FUZZ_STEPS=N   tohum başına adım (varsayılan 40)
 //   SS_FUZZ_BASE=N    ilk tohum (varsayılan 1)
+//   SS_FUZZ_HANDLE=1  sürüklemeler Seç (artı) + TAŞI tutamağıyla; kutuyla seçilenler birlikte taşınır (2026-12-23)
 //   SS_FUZZ_ONLY=S    yalnız S tohumu (her adımı yazar)
 //   SS_FUZZ_LOG=yol   her adımdan ÖNCE eylemi bu dosyaya ekler (çökme olursa son satır suçludur)
 //   SS_FUZZ_DUMP_AT=N SS_FUZZ_DUMP_FILE=yol   N. adımdan ÖNCEKİ sahneyi yazar (teşhis)
@@ -79,8 +80,8 @@ struct Action {
                 o << " fuzzCloseDialogs(s);";
                 break;
             }
-            case A_DRAG:   o << "s.setMode(SELECT); s.drag(" << pts() << ");"; break;
-            case A_BOXDEL: o << "s.setMode(BOX_SELECT); s.drag(" << pts() << "); fuzzDeleteSelected(s);"; break;
+            case A_DRAG:   o << (fuzzByHandle() ? "fuzzHandleDrag(s, " : "s.setMode(SELECT); s.drag(") << pts() << ");"; break;
+            case A_BOXDEL: o << "s.setMode(BOX_SELECT); s.drag(" << pts() << (fuzzByHandle() ? "); fuzzHandleMove(s, 13, -7);" : "); fuzzDeleteSelected(s);"); break;
             case A_UNDO:   o << "box.undo(); s.u.r.onSceneReplaced(); s.frame();"; break;
             case A_REDO:   o << "box.redo(); s.u.r.onSceneReplaced(); s.frame();"; break;
             case A_RELOAD: o << "fuzzReload(s);"; break;
@@ -123,8 +124,11 @@ void execute(UiSession& s, const Action& a) {
             fuzzCloseDialogs(s);
             break;
         }
-        case A_DRAG:   s.setMode(SELECT); s.drag(a.p[0], a.p[1], a.p[2], a.p[3]); break;
-        case A_BOXDEL: s.setMode(BOX_SELECT); s.drag(a.p[0], a.p[1], a.p[2], a.p[3]); fuzzDeleteSelected(s); break;
+        case A_DRAG:   if (fuzzByHandle()) { fuzzHandleDrag(s, a.p[0], a.p[1], a.p[2], a.p[3]); break; }
+                       s.setMode(SELECT); s.drag(a.p[0], a.p[1], a.p[2], a.p[3]); break;
+        case A_BOXDEL: s.setMode(BOX_SELECT); s.drag(a.p[0], a.p[1], a.p[2], a.p[3]);
+                       if (fuzzByHandle()) fuzzHandleMove(s, 13, -7); else fuzzDeleteSelected(s);
+                       break;
         case A_UNDO:   s.box.undo(); s.u.r.onSceneReplaced(); s.frame(); break;
         case A_REDO:   s.box.redo(); s.u.r.onSceneReplaced(); s.frame(); break;
         case A_RELOAD: fuzzReload(s); break;

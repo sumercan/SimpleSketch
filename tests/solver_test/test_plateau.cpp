@@ -198,4 +198,25 @@ static void test_radius_plateau_seed4_is_polished() {
     check(s.roundTrips(&why, 1e-6), "Tohum 4 platosu: kaydet → yükle 1e-6 içinde aynı " + why);
 }
 
-void register_plateau() { RUN(test_radius_plateau_seed4_is_polished); RUN(test_plateau_analysis); }
+// Fuzz tohum 63 adım 37 (2026-12-24, tutamakla): 0.06'lık üçgen 178'lik çizginin açısını veriyor. Sabit Nokta sonrası 2.3e-4 artıklı
+// plato kabul ediliyordu; çelişki yoktu (giderilemeyen pay 6e-8), uzak uç doğru yerinden 0.64 birim uzaktaydı.
+static void test_fixed_point_lever_seed63_is_polished() {
+    printf("test_fixed_point_lever_seed63_is_polished\n");
+    std::ifstream in("data/fuzz_seed63_fixed_point_lever.json");
+    if (!in) { check(false, "Tohum 63: data/fuzz_seed63_fixed_point_lever.json okunamadı (test dizininden koşun)"); return; }
+    std::stringstream buf; buf << in.rdbuf();
+    ShapeBox box; box.load(buf.str(), false);
+    UiSession s(box, /*snap=*/false);
+    s.u.r.onSceneReplaced();
+    s.setMode(FIXED_POINT); s.tap(-81.466549634366132, -118.46764010999499);
+    check(s.answerFixed(-81.932732343319657, -125.1127612715234), "Tohum 63: Sabit Nokta uygulandı"); fuzzCloseDialogs(s);
+    check(s.worstResidual() < 1e-6, "Tohum 63: artık platoda kalmadı (" + std::to_string(1e6 * s.worstResidual()) + "e-6)");
+    auto* l = dynamic_cast<Line*>(box.shapes[4]);
+    const double x = l->x2, y = l->y2;
+    box.recalculateAll();
+    check(std::hypot(l->x2 - x, l->y2 - y) < 1e-3, "Tohum 63: kaldıraçlı uzak uç yeniden hesapta yerinde kalıyor");
+    std::string why;
+    check(s.roundTrips(&why, 1e-3), "Tohum 63: kaydet → yükle uzak ucu oynatmıyor " + why);
+}
+
+void register_plateau() { RUN(test_radius_plateau_seed4_is_polished); RUN(test_fixed_point_lever_seed63_is_polished); RUN(test_plateau_analysis); }

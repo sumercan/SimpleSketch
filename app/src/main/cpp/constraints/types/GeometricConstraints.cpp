@@ -623,6 +623,68 @@ static std::vector<std::pair<Shape*, Shape*>> collapsedPeerPairs(
     return out;
 }
 
+// Teğete EN KISA YOL: oynayacak daire (eş merkezlileri ve noktalarıyla, boyu değişmeden) referansa dik ötelenir; çözücü sağlanmış
+// durumla başlar (Yatay/Dikey/Paralel'deki "önce niyete götür" ile aynı fikir).
+//
+// NEDEN (2026-12-23, ölçüldü): çözücünün adımı x, y ve yarıçap kanallarına boşluktan EŞİT pay verir (Marquardt ölçeği); az eğik
+// çizgide x'in etkisi küçük olduğundan payını tutturmak için daireyi yana fırlatıyordu: 40 birim boşluk, 8° eğimde 93, 3°'de
+// 254 birim yana; yatayda da yarıçap 20 → 40, eş merkezli bir daire bağlıyken 20 → 50.
+//
+// false (sahneye dokunulmamış): daire eksene, sabit noktaya, çizgiye ya da başka bir teğete bağlı — eski yol çalışır.
+// Son öğe yeni teğet kısıtı olmalı.
+static bool translateToTangent(ShapeBox* box, Shape* moving, Shape* fixed, const std::string& msg) {
+    double cx, cy, r, nx, ny, shift;
+    if (!GeometricConstraints::getCircleData(moving, cx, cy, r)) return false;
+    double fx, fy, fr;
+    if (auto* l = dynamic_cast<Line*>(fixed)) {
+        const double dx = l->x2 - l->x1, dy = l->y2 - l->y1, len = std::hypot(dx, dy);
+        if (len < 1e-6) return false;
+        nx = -dy / len; ny = dx / len;
+        const double d = (cx - l->x1) * nx + (cy - l->y1) * ny;
+        shift = (d >= 0.0 ? r : -r) - d;
+    } else if (GeometricConstraints::getCircleData(fixed, fx, fy, fr)) {
+        const double d = std::hypot(cx - fx, cy - fy);
+        if (d < 1e-6) return false;     // eş merkezli: yön yok
+        nx = (cx - fx) / d; ny = (cy - fy) / d;
+        shift = (box->geometricConstraints.back().sideSign < 0.0f ? std::fabs(fr - r) : fr + r) - d;
+    } else return false;
+    if (std::fabs(shift) < 1e-9) return false;
+
+    const GeometricConstraint tangent = box->geometricConstraints.back();
+    box->geometricConstraints.pop_back();
+    std::vector<Shape*> comp;
+    ConstraintSolver::collectSubgraph(box, moving, comp);
+    box->geometricConstraints.push_back(tangent);
+    if (std::find(comp.begin(), comp.end(), fixed) != comp.end()) return false;
+    // Yalnız daire ve onunla gelen eş merkezli daireler / noktalar. Çizgiye ya da başka bir teğete bağlıysa eski yol: ölçüldü,
+    // iki çizgi arasına daire oturtulurken İLK çizgi, köşesine daire bağlı dikdörtgen de topluca 50–60 birim sürükleniyordu.
+    double mx, my, mr;
+    for (Shape* s : comp)
+        if (!dynamic_cast<Point*>(s) && !GeometricConstraints::getCircleData(s, mx, my, mr)) return false;
+    for (size_t i = 0; i + 1 < box->geometricConstraints.size(); ++i) {
+        const auto& gc = box->geometricConstraints[i];
+        if (gc.type == GC_TANGENT && std::find(comp.begin(), comp.end(), gc.shape) != comp.end()) return false;
+    }
+
+    const std::vector<double> before = ConstraintSolver::snapshotSubgraph(comp);
+    std::vector<double> target = before;
+    size_t k = 0;
+    for (Shape* s : comp) {
+        const size_t n = ConstraintSolver::snapshotSubgraph({s}).size();
+        target[k] += shift * nx; target[k + 1] += shift * ny;   // öbür kanallar yarıçap / açı
+        k += n;
+    }
+    ConstraintSolver::restoreSubgraph(comp, target);
+    bool consistent = false;
+    const bool ok = ConstraintSolver::solveAndCommitOrReject(box, fixed, fixed, true, NONE, msg, nullptr, &consistent);
+    // Zemine bağlı bir şey varsa çözücü onu geri çeker: öteleme tutmamış demektir.
+    const double tol = 1e-6 * std::max(1.0, subgraphSpanOf(comp));
+    if (ok && consistent && maxChannelShift(comp, target) <= tol) return true;
+    ConstraintSolver::restoreSubgraph(comp, before);
+    box->pendingConstraintWarning.clear();
+    return false;
+}
+
 bool GeometricConstraints::addTangent(ShapeBox* box, Shape* a, Shape* b, bool solveNow) {
     if (!box || a == b) return false;
     double cx, cy, r;
@@ -671,6 +733,11 @@ bool GeometricConstraints::addTangent(ShapeBox* box, Shape* a, Shape* b, bool so
     // BİRİNCİ DENEME — çizgi (varsa) tümüyle DONDURULUR: kullanıcının sezgisi
     // "çizgi referans, daire ona gelsin". Normal durumda istenen davranış budur.
     Shape* fixed = aIsLine ? a : (bIsLine ? b : a);
+    if (translateToTangent(box, fixed == a ? b : a, fixed, conflictMsg)) {
+        if (!ranAway() && collapsedPeerPairs(peers, peerBefore).empty()) return true;
+        ConstraintSolver::restoreSubgraph(sub, beforeGeom);
+        box->pendingConstraintWarning.clear();
+    }
     // "Kabul edildi" yetmez, kısıtlamalar SAĞLANMIŞ olmalı (2026-11-06, bağlantı kolu):
     // tam kısıtlı göbeğe teğete YAKIN çizilmiş çizgide donuk denemenin çözümü yok ama
     // artık (0.66 açık) mutlak 1.0 eşiğinin altında kalıyordu — istek kabul ediliyor,

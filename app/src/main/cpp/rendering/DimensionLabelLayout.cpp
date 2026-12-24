@@ -1,3 +1,4 @@
+#include "../constraints/ConstraintVisibility.h"
 #include "DimensionLabelLayout.h"
 #include "ConstraintHitTester.h"
 #include "Text7SegmentRenderer.h"
@@ -20,7 +21,7 @@ bool isLabeled(const GeometricConstraint& gc) {
         default:
             return false;
     }
-    if (gc.hidden) return false;   // Kısıtlama Listesi'nden gizlenmiş: çizilmiyor
+    if (constraint_view::isHidden(gc)) return false;   // Kısıtlama Listesi'nden gizlenmiş: çizilmiyor
     // Gizli (yardımcı) geometriye ait ölçü de çizilmiyor — bkz. ConstraintRenderer.
     if ((gc.shape && !gc.shape->isVisible()) || (gc.shapeB && !gc.shapeB->isVisible())) return false;
     return true;
@@ -268,7 +269,7 @@ void DimensionLabelLayout::layout(ShapeBox* box, float zoomLevel, const Box* vie
     std::vector<Box> icons;
     const float iconHalf = 4.0f * px;
     for (const auto& gc : gcs) {
-        if (gc.hidden || isLabeled(gc)) continue;
+        if (constraint_view::isHidden(gc) || isLabeled(gc)) continue;
         if ((gc.shape && !gc.shape->isVisible()) || (gc.shapeB && !gc.shapeB->isVisible())) continue;
         for (int side = 0; side < 2; ++side) {
             float ix, iy;

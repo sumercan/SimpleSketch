@@ -49,6 +49,19 @@ struct UiSession {
         u.ev(ACTION_UP, x1, y1); frame();
     }
 
+    // ── Parmak modu (Kotlin FingerAim): (x, y) ARTININ yeri ──
+    void aim(int phase, double wx, double wy) { u.r.aimTouch(phase, UiRig::sx(wx), UiRig::sy(wy)); frame(); }
+    // Parmak (x0,y0)'da belirir, (x,y)'ye kaydırılır, kalkar.
+    void aimPlace(double x, double y, double x0, double y0, int steps = 6) {
+        aim(DrawingManager::AIM_BEGIN, x0, y0);
+        for (int i = 1; i <= steps; ++i) aim(DrawingManager::AIM_MOVE, x0 + (x - x0) * i / steps, y0 + (y - y0) * i / steps);
+        aim(DrawingManager::AIM_PLACE, x, y);
+    }
+    void aimPlace(double x, double y) { aimPlace(x, y, x - 15, y - 9); }
+    void aimTap(double x, double y) { aim(DrawingManager::AIM_TAP, x, y); }
+    void aimAbort() { aim(DrawingManager::AIM_ABORT, 0, 0); }
+    void pickShape(DrawShape k) { setMode(DRAW); u.r.setDrawShape(k); frame(); }
+
     // ── Çizim (DRAW modu, araç seçilip sürüklenir) ──
     Shape* lastShape() { return box.shapes.empty() ? nullptr : box.shapes.back(); }
     Line* drawLine(double x1, double y1, double x2, double y2) {
@@ -163,6 +176,7 @@ struct UiSession {
     }
     // Geri al → yinele: sahne bire bir aynı dönmeli (uygulamadaki gibi onSceneReplaced ile).
     bool undoRedoStable(std::string* why = nullptr) {
+        if (box.history.undoStack.size() <= 1) return true;   // geri alınacak adım yok (düğme de soluk): yalnız ileri giderdi (tohum 114)
         const std::string a = box.save();
         box.undo(); u.r.onSceneReplaced(); frame();
         box.redo(); u.r.onSceneReplaced(); frame();
@@ -196,6 +210,18 @@ static void fuzzCloseDialogs(UiSession& s) {
     if (s.dialogOpen()) { s.u.r.cancelDimensionRequest(); s.frame(); }
     if (s.fixedOpen()) { s.u.r.cancelFixedPointRequest(); s.frame(); }
 }
+// SS_FUZZ_HANDLE=1: sürüklemeler Seç (artı) + TAŞI tutamağıyla, kutuyla seçilenler silinmek yerine birlikte taşınır.
+inline bool fuzzByHandle() { static const bool on = [] { const char* v = getenv("SS_FUZZ_HANDLE"); return v && *v == '1'; }(); return on; }
+inline void fuzzHandleMove(UiSession& s, double dx, double dy, int steps = 8) {
+    const double fx = 5, fy = -45;      // parmak şeklin değil tutamağın üstünde
+    s.u.r.dragSelection(ACTION_DOWN, UiRig::sx(fx), UiRig::sy(fy)); s.frame();
+    for (int i = 1; i <= steps; ++i) { s.u.r.dragSelection(ACTION_MOVE, UiRig::sx(fx + dx * i / steps), UiRig::sy(fy + dy * i / steps)); s.frame(); }
+    s.u.r.dragSelection(ACTION_UP, UiRig::sx(fx + dx), UiRig::sy(fy + dy)); s.frame();
+}
+inline void fuzzHandleDrag(UiSession& s, double x0, double y0, double x1, double y1) {
+    s.setMode(SELECT); s.aimPlace(x0, y0); fuzzHandleMove(s, x1 - x0, y1 - y0);
+}
+
 static void fuzzDeleteSelected(UiSession& s) {   // native-lib deleteSelected ile aynı sıra
     s.box.deleteSelected(); s.box.reloadGPU(); s.u.r.onSceneReplaced(); s.frame();
 }
