@@ -40,6 +40,10 @@ gizli).
 ## Özellikler
 
 - **Çizim araçları:** çizgi, çoklu çizgi, dikdörtgen, çokgen, yay, daire, elips, nokta.
+- **Çizerken ölçü verme:** çizgi, daire ya da dikdörtgen çizin, altta görünen
+  sayıya dokunup tam ölçüsünü yazın. Noktanın ya da şeklin ilk noktasının X / Y
+  konumunu da yazabilirsiniz. İstemezseniz sayılara dokunmadan çizmeye devam
+  edin ya da özelliği Ayarlar'dan kapatın.
 - **Düzenleme:** kırp, uzat, yuvarlat, pah, öteleme, aynala, dizi, döndür, ölçekle, kutu seçimi.
 - **Geometrik kısıtlar:** çakışık, nokta şekil üzerinde, yatay, düşey, paralel,
   teğet, eş uzunluk, eş yarıçap, eş merkezli, simetrik, sabit nokta.

@@ -40,6 +40,10 @@ constraint list, the View card, a flange with a 7-hole polar pattern, and a spur
 ## Features
 
 - **Drawing tools:** line, polyline, rectangle, polygon, arc, circle, ellipse, point.
+- **Dimensions while drawing:** draw a line, circle or rectangle, tap the number
+  shown at the bottom and type its exact size. You can also type the X / Y
+  position of a point or of a shape's first point. Skip the numbers and just
+  keep drawing, or turn them off in Settings.
 - **Editing:** trim, extend, fillet, chamfer, offset, mirror, array, rotate, scale, box selection.
 - **Geometric constraints:** coincident, point on shape, horizontal, vertical,
   parallel, tangent, equal length, equal radius, concentric, symmetric, fixed point.
