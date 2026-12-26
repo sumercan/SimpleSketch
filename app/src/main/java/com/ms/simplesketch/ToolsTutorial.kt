@@ -43,7 +43,7 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
             }
             1 -> if (ready(host.gridRow, R.string.tools_grid_on, lines)) {
                 if (lines.size > linesBefore) complete(R.string.tools_ok_grid)
-                else { show(null, ctx.getString(R.string.tools_grid_draw)); showLine(at(0.25f, 0.6f), at(0.62f, 0.45f)) }
+                else { show(null, ctx.getString(R.string.tools_grid_draw)); showLine(target(0.25f, 0.6f), target(0.7f, 0.45f)) }
             }
             2 -> if (ready(host.snapRow, R.string.tools_snap_on, lines)) {
                 val added = lines.drop(linesBefore)
@@ -52,7 +52,7 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
                 val from = lines.first().ends.mapNotNull { (x, y) -> host.worldToScreen(x, y) }
                     .maxByOrNull { p -> roomAround(p) } ?: return
                 // Örnek çizgi var olanların üstünden geçmesin: ucuna ve ortasına birlikte bakılır.
-                showLine(from, SPOTS.map { at(it.first, it.second) }.maxBy {
+                showLine(from, SPOTS.map { target(it.first, it.second) }.maxBy {
                     minOf(clearance(it, lines), 2 * clearance(PointF((from.x + it.x) / 2, (from.y + it.y) / 2), lines, axes = false))
                 })
             }
@@ -60,8 +60,8 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
                 if (lines.drop(linesBefore).any { it.straight() }) { complete(R.string.tools_ok_ortho); return }
                 show(null, ctx.getString(R.string.tools_ortho_draw))
                 // Parmak bilerek eğri gider, örnek çizgi düz kalır.
-                val y = listOf(0.42f, 0.52f, 0.66f).maxBy { clearance(at(0.25f, it), lines) }
-                showLine(at(0.25f, y), at(0.7f, y - 0.04f), at(0.7f, y))
+                val y = listOf(0.42f, 0.52f, 0.66f).maxBy { clearance(target(0.25f, it), lines) }
+                showLine(target(0.25f, y), at(0.7f, y - 0.04f), target(0.7f, y))
             }
             4 -> when {
                 host.nativeLib.getEditState() and REDO != 0 -> { linesBefore = lines.size; host.closeEditPopup(); complete(R.string.tools_ok_undo) }
@@ -86,7 +86,7 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
     /** Çizilecek örnek çizgi; parmak modunda önce başlangıç, konunca bitiş gösterilir. */
     private fun showLine(from: PointF, to: PointF, end: PointF = to) {
         if (!host.fingerMode) overlay.showLine(from, to, end)
-        else overlay.showAim(if (placedPoints == 0) listOf(from) else listOf(lastAim ?: from, end))
+        else overlay.showAim(if (placedPoints == 0) listOf(from) else listOf(lastAim?.let(::onGrid) ?: from, end))
     }
 
     private fun askHold(text: Int, lines: List<Line>) {
@@ -115,6 +115,10 @@ internal class ToolsTutorial(host: Host) : Tutorial(host, stepCount = 6) {
     }
 
     private fun at(fx: Float, fy: Float) = PointF(overlay.width * fx, overlay.height * fy)
+
+    /** Çizilecek nokta: ızgara açıkken köşede durur, yoksa parmak hedefe gidince artı yandaki köşeye yapışıyordu (kullanıcı 2026-12-26). */
+    private fun target(fx: Float, fy: Float) = onGrid(at(fx, fy))
+    private fun onGrid(p: PointF) = if (host.gridRow.isSelected) host.gridCorner(p) ?: p else p
 
     /** Ucun ekran kenarına ve üstteki karta uzaklığı (görünür, rahat dokunulan ucu seçmek için). */
     private fun roomAround(p: PointF) =

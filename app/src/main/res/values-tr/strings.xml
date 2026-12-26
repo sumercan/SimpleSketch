@@ -94,13 +94,16 @@
     <string name="tutorial_type_value">%1$s: %2$d yaz</string>
     <string name="tutorial_pick_distance">Mesafe\'ye dokun.</string>
     <string name="tutorial_length_first">Alt kenara dokun, 50 yaz, Uygula\'ya dokun.</string>
+    <string name="tutorial_size_first">Ölçüsü altta yazıyor. En sayısına dokun, 50 yaz, Uygula\'ya dokun.</string>
+    <string name="tutorial_size_second">Şimdi Boy sayısına dokun, 30 yaz, Uygula\'ya dokun.</string>
+    <string name="tutorial_size_other">Şimdi En sayısına dokun, 30 yaz, Uygula\'ya dokun.</string>
     <string name="tutorial_ok_length">Kenar artık tam bu uzunlukta</string>
     <string name="tutorial_length_second">Sol kenara dokun, 30 yaz, Uygula\'ya dokun.</string>
     <string name="tutorial_length_other">Alt kenara dokun, 30 yaz, Uygula\'ya dokun.</string>
     <string name="tutorial_ok_second">İki ölçü de tamam!</string>
     <string name="tutorial_edit">Şimdi değiştir: %1$s sayısına çift dokun, %2$d yaz.</string>
     <string name="tutorial_ok_edited">Gördün mü? Dikdörtgen yeni ölçüye uydu</string>
-    <string name="tutorial_finish">Hepsi bu! Önce kabaca çiz, sonra ölçü ver.\n\nKendi çiziminde Kaydet, DXF Dışa Aktar ve yardım ☰ menüsünde.</string>
+    <string name="tutorial_finish">Hepsi bu! Önce kabaca çiz, sonra ölçü ver. Ölçü gerekmiyorsa sayıya dokunma, çizmeye devam et.\n\nKendi çiziminde Kaydet, DXF Dışa Aktar ve yardım ☰ menüsünde.</string>
     <string name="tools_open_view">Sağ alttaki Görünüm düğmesine dokun.</string>
     <string name="tools_open_view_again">Görünüm\'ü yeniden aç.</string>
     <string name="tools_ruler_off">Cetvel\'e dokun. Kenarlardaki cetvel kaybolacak.</string>
@@ -141,6 +144,7 @@
     <string name="learn_card_title">Öğrenmeye devam et</string>
     <string name="learn_card_hide">Bu kartı kaldır</string>
     <string name="learn_card_hidden">Kaldırıldı. ? simgesinden ulaşabilirsin</string>
+    <string name="news_size_bar_sub">Şekli çiz, alttaki sayıya dokunup ölçüsünü yaz.</string>
     <string name="news_cross">Artıyla çizim</string>
     <string name="news_cross_sub">Parmağının üstünde bir artı durur, noktanın yerini görürsün; kaldırınca konur. Eski biçimde çizmek için: Ayarlar → Çizim biçimi → Kalem.</string>
     <string name="news_select">Artıyla seçme</string>
@@ -295,6 +299,11 @@
     <string name="menu_redo">İleri Al</string>
     <string name="menu_select">Seç</string>
     <string name="select_aim_hint">Seç: Artıyı bir şeklin ya da ucun üstüne getir, parmağını kaldır.</string>
+    <string name="size_length">Uzunluk</string>
+    <string name="size_radius">Yarıçap</string>
+    <string name="size_width">En</string>
+    <string name="size_height">Boy</string>
+    <string name="select_nothing">Henüz seçilecek şekil yok. Çizmek için kalem düğmesinden bir araç seç.</string>
     <string name="select_move">Seçileni Taşı</string>
     <string name="select_delete">Seçileni Sil</string>
     <string name="menu_recalculate">Yeniden Hesapla</string>
@@ -475,6 +484,8 @@
     <string name="draw_mode_finger_note">Artı, parmağın üstünde durur; kaldırınca nokta konur. S Pen yine ucundan çizer.</string>
     <string name="draw_mode_pen">Kalem</string>
     <string name="draw_mode_pen_note">Dokunduğunuz yerden çizer: basın, sürükleyin, kaldırın.</string>
+    <string name="settings_size_bar">Çizerken ölçü ver</string>
+    <string name="settings_size_bar_note">İlk noktanın yeri ve çizdiğiniz şeklin ölçüsü altta görünür; değiştirmek için sayıya dokunun.</string>
     <string name="settings_constraints">Kısıt ve ölçüler</string>
     <string name="constraints_state">Kısıtlar: %1$s</string>
     <string name="constraints_auto">Oto gizle</string>

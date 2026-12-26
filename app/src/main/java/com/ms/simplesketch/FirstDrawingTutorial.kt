@@ -6,7 +6,10 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.abs
 
-/** "Deneyerek öğren": dikdörtgen çiz, iki ölçü ver, bir ölçüyü değiştir. */
+/**
+ * "Deneyerek öğren": dikdörtgen çiz, iki ölçüyü alttaki şeritten ([DrawnSizeBar]) ver, bir ölçüyü değiştir. Şerit yoksa (çizim
+ * yüzeyi yeniden kuruldu: son çizilen şekil unutulur) ölçüler Ölçüler → Mesafe yolundan istenir.
+ */
 internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) {
 
     private class Edge(val horizontal: Boolean, val mx: Double, val my: Double, val y: Double, val index: Int)
@@ -14,12 +17,20 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
 
     private var valuesBefore: List<Double> = emptyList()
 
+    /** Ölçü adımlarında dikdörtgen aracı açık kalır (şerit onunla yaşar): tuvale dokunmak ikinci dikdörtgeni başlatmasın. */
+    override fun touchTarget(p: PointF): PointF? = when {
+        step == 1 && busy -> null
+        step in 2..3 && host.mode == MODE_DRAW -> { if (!busy) nudge(R.string.lesson_nudge_button); null }
+        else -> p
+    }
+
     override fun tick() {
         val (edges, dims) = readScene() ?: return
+        host.allowSizeBar(step in 2..3)
         when (step) {
             0 -> if (rectangleArmed()) complete(R.string.tutorial_ok_tool) else askRectangleTool()
             1 -> when {
-                edges.size >= 4 -> { host.exitTool(); complete(R.string.tutorial_ok_drawn) }
+                edges.size >= 4 -> complete(R.string.tutorial_ok_drawn)
                 !rectangleArmed() -> askRectangleTool()
                 !host.fingerMode -> { show(null, ctx.getString(R.string.tutorial_draw)); overlay.showDrag() }
                 else -> {
@@ -29,7 +40,7 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
                 }
             }
             2 -> if (dims.isNotEmpty()) complete(R.string.tutorial_ok_length)
-                 else askLength(edges.filter { it.horizontal }.minByOrNull { it.y }, R.string.tutorial_length_first)
+                 else askSize(0, 50, R.string.tutorial_size_first) { askLength(edges.filter { it.horizontal }.minByOrNull { it.y }, R.string.tutorial_length_first) }
             3 -> {
                 val done = edges.filter { e -> dims.any { it.shapeIndex == e.index } }
                 if (done.any { it.horizontal } && done.any { !it.horizontal }) {
@@ -38,8 +49,10 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
                 } else {
                     // İlk adımda hangi yön ölçülendiyse şimdi öbürü.
                     val wantHorizontal = done.none { it.horizontal }
-                    askLength(edges.filter { it.horizontal == wantHorizontal }.minByOrNull { if (wantHorizontal) it.y else it.mx },
-                              if (wantHorizontal) R.string.tutorial_length_other else R.string.tutorial_length_second)
+                    askSize(if (wantHorizontal) 0 else 1, 30, if (wantHorizontal) R.string.tutorial_size_other else R.string.tutorial_size_second) {
+                        askLength(edges.filter { it.horizontal == wantHorizontal }.minByOrNull { if (wantHorizontal) it.y else it.mx },
+                                  if (wantHorizontal) R.string.tutorial_length_other else R.string.tutorial_length_second)
+                    }
                 }
             }
             4 -> {
@@ -57,11 +70,18 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
         }
     }
 
-    private fun rectangleArmed() = host.mode == 2 && host.drawShape == RECTANGLE
+    private fun rectangleArmed() = host.mode == MODE_DRAW && host.drawShape == RECTANGLE
 
     private fun askRectangleTool() {
         if (host.shapePanelOpen) show(host.btnRect, ctx.getString(R.string.tutorial_pick_rect))
         else show(host.btnDraw, ctx.getString(R.string.tutorial_pick_draw))
+    }
+
+    private fun askSize(field: Int, value: Int, text: Int, otherwise: () -> Unit) {
+        val target = host.sizeField(field) ?: return otherwise()
+        suggestedValue = value
+        show(target, ctx.getString(text))
+        overlay.showTarget(target)
     }
 
     private fun askLength(edge: Edge?, text: Int) {
@@ -98,6 +118,7 @@ internal class FirstDrawingTutorial(host: Host) : Tutorial(host, stepCount = 5) 
 
     private companion object {
         const val RECTANGLE = 4         // DrawShape
+        const val MODE_DRAW = 2
         const val MODE_LENGTH = 12
     }
 }

@@ -107,11 +107,12 @@ class WelcomeActivity : AppCompatActivity() {
 
     internal companion object {
         /** true: ilk açılışta üç rehber ([Guide]) bitmeden çizime geçilmez. */
-        private const val REQUIRE_GUIDES = false
+        private const val REQUIRE_GUIDES = true
 
-        private const val NEWS_VERSION = 5
-        private const val NEWS_VERSION_NAME = "1.3.0"
+        private const val NEWS_VERSION = 6
+        private const val NEWS_VERSION_NAME = "1.3.1"
         private val NEWS = listOf(
+            Triple(R.drawable.ic_length, R.string.settings_size_bar, R.string.news_size_bar_sub),
             Triple(R.drawable.ic_add, R.string.news_cross, R.string.news_cross_sub),
             Triple(R.drawable.ic_select, R.string.news_select, R.string.news_select_sub),
             Triple(R.drawable.ic_move, R.string.news_move, R.string.news_move_sub),
@@ -131,7 +132,7 @@ class WelcomeActivity : AppCompatActivity() {
         private fun prefs(context: Context) = context.getSharedPreferences("SimpleSketchPrefs", Context.MODE_PRIVATE)
         private fun seen(context: Context) = prefs(context).getInt(KEY_SEEN, 0) >= NEWS_VERSION
         private fun markSeen(context: Context) = prefs(context).edit { putInt(KEY_SEEN, NEWS_VERSION) }
-        private fun mustFinish(context: Context) = REQUIRE_GUIDES && Guide.entries.any { !it.isLearned(context) }
+        fun mustFinish(context: Context) = REQUIRE_GUIDES && Guide.entries.any { !it.isLearned(context) }
 
         /** Yedekten dönen telefonda paket yeni kurulmuştur ama ayarlar eskidir: o da güncelleme sayılır. */
         private fun isUpdate(context: Context) = prefs(context).contains(KEY_OLD_OFFER) ||

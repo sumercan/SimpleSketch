@@ -406,6 +406,38 @@ Java_com_ms_simplesketch_NativeLib_endDimensionDrag(JNIEnv *env, jobject thiz) {
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_getDrawnSizes(JNIEnv *env, jobject thiz, jdoubleArray out) {
+    double v[5] = {0, 0, 0, 0, 0};
+    {
+        SceneLock lock(sceneMutex());
+        if (g_renderer != nullptr) g_renderer->getDrawnSizes(v);
+    }
+    env->SetDoubleArrayRegion(out, 0, 5, v);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_beginDrawnSize(JNIEnv *env, jobject thiz, jint index) {
+    SceneEdit edit(env, thiz);
+    if (g_renderer == nullptr) return;
+    const int shape = g_renderer->drawnShapeIndex(index);
+    REC("DSIZE %d", shape);
+    g_renderer->beginSizeOf(shape);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_ms_simplesketch_NativeLib_beginFirstPoint(JNIEnv *env, jobject thiz) {
+    SceneEdit edit(env, thiz);
+    if (g_renderer == nullptr) return;
+    const int point = g_renderer->drawnShapeIndex(0);       // çizilmiş nokta; -1: yarım şeklin ilk noktası
+    if (point >= 0) { REC("DSIZE %d", point); g_renderer->beginSizeOf(point); return; }
+    REC("DPOINT");
+    g_renderer->beginFirstPoint();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_ms_simplesketch_NativeLib_beginDimensionEdit(JNIEnv *env, jobject thiz, jint gcIndex) {
     SceneEdit edit(env, thiz);
     REC("DEDIT %d", (int)gcIndex);
@@ -687,6 +719,7 @@ Java_com_ms_simplesketch_NativeLib_getEditState(JNIEnv *env, jobject thiz) {
     if (selected > 0) state |= 4;
     if (g_renderer != nullptr && g_renderer->drawing()->sequenceActive()) state |= 1 << 11;
     if (g_renderer != nullptr) state |= std::min(g_renderer->drawing()->placedPoints(), 3) << 12;   // yarım şeklin konmuş noktaları
+    if (box->shapes.empty()) state |= 1 << 14;
     return state | (std::min(selected, 255) << 3);
 }
 

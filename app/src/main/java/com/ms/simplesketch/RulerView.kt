@@ -81,6 +81,14 @@ class RulerView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     fun worldToScreen(x: Double, y: Double): PointF? =
         if (shown[0] > 0.0) PointF((shown[1] + x * shown[0]).toFloat(), (shown[2] - y * shown[0]).toFloat()) else null
 
+    /** Ekrandaki yere en yakın ızgara köşesi; eksen üstüne düşmez (orada nokta eksene yapışır). */
+    fun gridCorner(p: PointF): PointF? {
+        val scale = shown[0]; val step = shown[3]
+        if (!(scale > 0.0) || !(step > 0.0)) return null
+        fun corner(v: Double) = (v / step).roundToInt().let { if (it != 0) it else if (v < 0) -1 else 1 } * step
+        return worldToScreen(corner((p.x - shown[1]) / scale), corner((shown[2] - p.y) / scale))
+    }
+
     /** GL thread'i: görünüm değiştiyse yeniden çizdirir (değişmediyse arayüz thread'ine hiç iş düşmez). */
     fun update(view: DoubleArray) {
         synchronized(pending) {

@@ -81,7 +81,7 @@ class NativeLib {
     external fun selectShapesOfConstraint(kind: Char, index: Int)
     // SELECT modunda son iniş boş alana mı geldi (basılı tutma menüsü)
     external fun isTouchOnEmptyCanvas(): Boolean
-    // 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var; 3. bitten yukarısı seçili şekil sayısı
+    // 1 = geri alınabilir, 2 = yinelenebilir, 4 = seçili şekil var; 3–10. bitler seçili şekil sayısı, 14. bit çizim boş
     external fun getEditState(): Int
     // Seçili şekil yoksa hiçbir şey yapmaz ve false döner.
     external fun toggleConstructionSelected(): Boolean
@@ -152,6 +152,10 @@ class NativeLib {
     external fun updateDimensionDrag(x: Float, y: Float)
     external fun endDimensionDrag()
     external fun beginDimensionEdit(gcIndex: Int)
+    /** Az önce çizilen şeklin ölçüleri ya da yarım şeklin ilk noktası, [DrawnSizeBar] için (GLESRenderer::getDrawnSizes). */
+    external fun getDrawnSizes(out: DoubleArray)
+    external fun beginDrawnSize(index: Int)
+    external fun beginFirstPoint()
 }
 
 // Renderer sınıfımız
@@ -166,7 +170,8 @@ class MyGLRenderer(
     /** GL thread'inde, her kareden sonra (bkz. NativeLib.getRulerView). */
     private val onViewDrawn: (DoubleArray) -> Unit = {},
     /** GL thread'inde, her kareden sonra; null = seçim yok. */
-    private val onSelectionDrawn: (DoubleArray?) -> Unit = {}
+    private val onSelectionDrawn: (DoubleArray?) -> Unit = {},
+    private val onSizesDrawn: (DoubleArray) -> Unit = {}
 ) : GLSurfaceView.Renderer,
     ScaleGestureDetector.OnScaleGestureListener {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -193,11 +198,14 @@ class MyGLRenderer(
 
     private val rulerState = DoubleArray(5)
     private val selectionState = DoubleArray(5)
+    private val sizeState = DoubleArray(DrawnSizeBar.SIZE)
 
     override fun onDrawFrame(gl: GL10?) {
         nativeLib.onDrawFrame()
         if (nativeLib.getRulerView(rulerState)) onViewDrawn(rulerState)
         onSelectionDrawn(if (nativeLib.getSelectionBox(selectionState)) selectionState else null)
+        nativeLib.getDrawnSizes(sizeState)
+        onSizesDrawn(sizeState)
     }
 
     // Ekranı iki parmakla büyütüp küçültmek için

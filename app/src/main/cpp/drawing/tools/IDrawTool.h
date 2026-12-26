@@ -40,6 +40,8 @@ public:
     virtual glm::dvec2 lastPlaced() const { return {0.0, 0.0}; }
     // Nişan baştan alınıyor / yarıda bırakıldı: önizleme son konan noktaya toplanır, konan noktalar KALIR.
     virtual void restartStep() {}
+    // Konmuş TEK noktayı (çizgi başı, daire merkezi, dikdörtgen köşesi) elle yazılan koordinata taşır.
+    virtual void movePlaced(double, double) {}
 
     // Sahnedeki şekiller toptan yeniden kuruldu (Geri Al/İleri Al, Seçileni Sil,
     // Temizle, dosya açma): aracın tuttuğu Shape* işaretçileri artık SİLİNMİŞ

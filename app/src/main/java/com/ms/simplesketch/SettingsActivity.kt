@@ -40,6 +40,7 @@ class SettingsActivity : AppCompatActivity() {
         bindChoice(R.id.rowDrawMode, R.id.drawModeName, R.string.settings_draw_mode,
             listOf(R.string.draw_mode_finger to R.string.draw_mode_finger_note, R.string.draw_mode_pen to R.string.draw_mode_pen_note),
             if (ViewSettings.fingerMode(this)) 0 else 1) { ViewSettings.setFingerMode(this, it == 0) }
+        bindSwitch(R.id.rowSizeBar, R.id.switchSizeBar, ViewSettings.sizeBar(this)) { ViewSettings.setSizeBar(this, it) }
         val views = ConstraintView.entries - ConstraintView.CUSTOM
         bindChoice(R.id.rowConstraints, R.id.constraintsName, R.string.settings_constraints,
             views.map { it.nameRes to it.noteRes }, views.indexOf(ViewSettings.constraintView(this))) { ViewSettings.setConstraintView(this, views[it]) }

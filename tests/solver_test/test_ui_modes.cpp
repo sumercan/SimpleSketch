@@ -890,6 +890,189 @@ static void test_ui_dimension_label_edit_and_drag() {
     s.sceneOk("UI ölçü etiketi");
 }
 
+// Az önce çizilen şeklin ölçü şeridi (Kotlin DrawnSizeBar).
+static void test_ui_drawn_size_bar() {
+    printf("test_ui_drawn_size_bar\n");
+    ShapeBox box; UiSession s(box);
+    double v[5];
+    const auto sizes = [&] { s.u.r.getDrawnSizes(v); return (int)v[0]; };
+    const auto pick = [&](int part) { s.u.r.beginSizeOf(s.u.r.drawnShapeIndex(part)); };
+    check(sizes() == 0, "UI şerit: boş çizimde yok");
+    Line* a = s.drawLine(-60, 50, -20, 50);
+    check(a && sizes() == 1 && approx(v[1], 40, 1e-4) && v[2] == 0.0, "UI şerit: çizgi boyu");
+    check(countGc(box, GC_LENGTH) == 0, "UI şerit: dokunulmazsa ölçü eklenmez");
+    pick(1); s.frame();
+    check(!s.dialogOpen(), "UI şerit: çizgide ikinci ölçü yok");
+    pick(0); s.frame();
+    check(s.dialogOpen() && approx(s.dialogDefault(), 40, 1e-4), "UI şerit: diyalog çizilen boyla açılır");
+    s.answer(50);
+    check(a && std::fabs(lineLen(a) - 50) < 1e-9 && countGc(box, GC_LENGTH) == 1, "UI şerit: çizgi 50 olur");
+    check(s.mode == DRAW && sizes() == 1 && approx(v[1], 50, 1e-9) && v[2] == 1.0, "UI şerit: araç açık kalır, ölçü verilmiş görünür");
+    pick(0); s.frame(); s.answer(55);
+    check(a && std::fabs(lineLen(a) - 55) < 1e-9 && countGc(box, GC_LENGTH) == 1, "UI şerit: ikinci kez düzenler, çoğaltmaz");
+    pick(0); s.frame(); s.cancelDialog();
+    check(sizes() == 1 && approx(v[1], 55, 1e-9), "UI şerit: İptal bir şey değiştirmez");
+
+    s.drawRect(-40, -10, 30, -50);
+    check(sizes() == 3 && approx(v[1], 70, 1e-4) && approx(v[3], 40, 1e-4), "UI şerit: dikdörtgen en ve boy");
+    pick(0); s.frame(); s.answer(80);
+    pick(1); s.frame(); s.answer(30);
+    check(sizes() == 3 && approx(v[1], 80, 1e-9) && approx(v[3], 30, 1e-9) && v[2] == 1.0 && v[4] == 1.0, "UI şerit: 80 x 30");
+    Ring* c = s.drawCircle(50, 50, 12);
+    check(c && sizes() == 2 && approx(v[1], 12, 1e-4), "UI şerit: daire yarıçapı");
+    pick(0); s.frame(); s.answer(15);
+    check(c && std::fabs(c->radius - 15) < 1e-9 && countGc(box, GC_RADIUS) == 1, "UI şerit: daire 15 olur");
+
+    s.pickShape(SHAPE_LINE);
+    check(sizes() == 0, "UI şerit: araç değişince kaybolur");
+    s.aimPlace(-60, 70); s.aimPlace(-30, 70);
+    check(sizes() == 1 && approx(v[1], 30, 1e-4), "UI şerit: parmak modunda çizgi boyu");
+    s.setMode(SELECT);
+    check(sizes() == 0, "UI şerit: araç bırakılınca kaybolur");
+    s.drawLine(-60, -70, -20, -70);
+    box.undo(); s.u.r.onSceneReplaced(); s.frame();
+    check(sizes() == 0, "UI şerit: geri alınan şekil şeritte kalmaz");
+    s.sceneOk("UI ölçü şeridi");
+}
+
+// Yarım şeklin ilk noktası (şeritte X / Y): yazılan koordinat, şekil bitince Sabit Nokta olur.
+static void test_ui_first_point_coordinates() {
+    printf("test_ui_first_point_coordinates\n");
+    ShapeBox box; UiSession s(box);
+    double v[5];
+    const auto kind = [&] { s.u.r.getDrawnSizes(v); return (int)v[0]; };
+    const auto type = [&](double x, double y) { s.u.r.beginFirstPoint(); s.frame(); const bool open = s.answerFixed(x, y); s.frame(); return open; };
+    const auto pick = [&](int part) { s.u.r.beginSizeOf(s.u.r.drawnShapeIndex(part)); s.frame(); };
+
+    // Dokunulmazsa kısıt yok; araya diyalog girmez.
+    s.pickShape(SHAPE_LINE);
+    s.aimPlace(5.4, -11.2);
+    check(kind() == 4 && approx(v[1], 5.4, 1e-4) && approx(v[3], -11.2, 1e-4) && v[2] == 0.0, "UI ilk nokta: X / Y görünür");
+    s.aimPlace(45, -11);
+    check(kind() == 1 && box.shapes.size() == 1 && countGc(box, GC_FIXED_POINT) == 0, "UI ilk nokta: dokunulmazsa kısıt yok");
+
+    // 0, 0 yazılır, çizime devam edilir.
+    s.aimPlace(5.4, 20);
+    s.u.r.beginFirstPoint(); s.frame();
+    check(s.fixedOpen() && approx(s.u.r.getPendingFixedPointDefaultY(), 20, 1e-4), "UI ilk nokta: diyalog konan yerle açılır");
+    s.u.r.cancelFixedPointRequest(); s.frame();
+    check(kind() == 4 && v[2] == 0.0 && approx(v[3], 20, 1e-4), "UI ilk nokta: İptal bir şey değiştirmez");
+    check(type(0, 0) && kind() == 4 && v[1] == 0.0 && v[3] == 0.0 && v[2] == 1.0, "UI ilk nokta: 0, 0 oldu");
+    check(box.shapes.size() == 1 && countGc(box, GC_FIXED_POINT) == 0, "UI ilk nokta: şekil bitmeden kısıt yok");
+    s.aimPlace(30, 40);
+    Line* a = dynamic_cast<Line*>(s.lastShape());
+    check(box.shapes.size() == 2 && a && a->x1 == 0.0 && a->y1 == 0.0 && approx(a->x2, 30, 1e-4), "UI ilk nokta: çizgi 0, 0'dan başlar");
+    check(countGc(box, GC_FIXED_POINT) == 1, "UI ilk nokta: Sabit Nokta eklendi");
+    pick(0); s.answer(60);
+    check(a && std::fabs(lineLen(a) - 60) < 1e-9 && std::hypot(a->x1, a->y1) < 1e-9, "UI ilk nokta: uzunluk verilince baş kıpırdamaz");
+    box.undo(); s.u.r.onSceneReplaced(); s.frame(); box.undo(); s.u.r.onSceneReplaced(); s.frame();
+    check(box.shapes.size() == 1 && countGc(box, GC_FIXED_POINT) == 0, "UI ilk nokta: çizgi ve sabitleme tek geri alma adımı");
+
+    // Yarıda bırakılan şekil ve sıradaki şekil iz taşımaz.
+    s.aimPlace(-50, 50); type(-40, 40);
+    s.setMode(SELECT); s.pickShape(SHAPE_LINE);
+    check(kind() == 0 && box.shapes.size() == 1, "UI ilk nokta: yarım şekil iz bırakmaz");
+    s.aimPlace(-60, 60); check(kind() == 4 && v[2] == 0.0, "UI ilk nokta: sonraki nokta serbest");
+    s.aimPlace(-20, 60);
+    check(countGc(box, GC_FIXED_POINT) == 0, "UI ilk nokta: eski koordinat sonraki şekle geçmez");
+
+    // Daire: merkez + yarıçap; dikdörtgen: köşe + en + boy → tam kısıtlı.
+    s.pickShape(SHAPE_RING); s.aimPlace(40, 40); type(-7.125, 33.5); s.aimPlace(10, 40);
+    Ring* c = dynamic_cast<Ring*>(s.lastShape());
+    pick(0); s.answer(12.5);
+    check(c && std::hypot(c->x + 7.125, c->y - 33.5) < 1e-9 && std::fabs(c->radius - 12.5) < 1e-9 && c->isFullyConstrained, "UI ilk nokta: daire tam kısıtlı");
+    for (const auto& to : {glm::dvec2(50, -10), glm::dvec2(-50, -10), glm::dvec2(50, -70), glm::dvec2(-50, -70)}) {
+        s.pickShape(SHAPE_RECT); s.aimPlace(3, -42); type(2, -40);
+        const size_t n = box.shapes.size();
+        s.aimPlace(to.x, to.y);
+        if (box.shapes.size() != n + 4) { check(false, "UI ilk nokta: dikdörtgen yok"); continue; }
+        pick(0); s.answer(37.25); pick(1); s.answer(21.75);
+        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; bool green = true;
+        for (size_t i = n; i < n + 4; ++i) {
+            auto* l = static_cast<Line*>(box.shapes[i]);
+            x0 = std::min({x0, l->x1, l->x2}); x1 = std::max({x1, l->x1, l->x2}); y0 = std::min({y0, l->y1, l->y2}); y1 = std::max({y1, l->y1, l->y2});
+            green = green && l->isFullyConstrained;
+        }
+        const double cx = to.x > 0 ? x0 : x1, cy = to.y > -40 ? y0 : y1;
+        check(std::hypot(cx - 2, cy + 40) < 1e-8 && std::fabs(x1 - x0 - 37.25) < 1e-8 && std::fabs(y1 - y0 - 21.75) < 1e-8 && green,
+              "UI ilk nokta: dikdörtgen köşesi sabit, tam kısıtlı (" + std::to_string((int)to.x) + ", " + std::to_string((int)to.y) + ")");
+        kind(); check(v[0] == 3.0 && v[2] == 1.0 && v[4] == 1.0, "UI ilk nokta: en ve boy verildi");
+    }
+
+    // Snap ile bir uca / orijine yapışan nokta: yeri zaten bağlı, X / Y çıkmaz.
+    ShapeBox box2; UiSession t(box2, true);
+    t.drawLine(-60, 33, -20, 47);
+    t.pickShape(SHAPE_LINE); t.aimPlace(-20.3, 47.2);
+    t.u.r.getDrawnSizes(v); check(v[0] == 0.0, "UI ilk nokta: uca yapışınca X / Y yok");
+    t.u.r.beginFirstPoint(); t.frame(); check(!t.fixedOpen(), "UI ilk nokta: uca yapışınca diyalog yok");
+    t.aimPlace(20, 71);
+    t.aimPlace(0.3, -0.2);
+    t.u.r.getDrawnSizes(v); check(v[0] == 0.0, "UI ilk nokta: orijine yapışınca X / Y yok");
+    t.aimAbort(); t.setMode(SELECT);
+    // Serbest ilk nokta sabitlenir, ikinci uç var olan uca yapışır: ikisi birden durur.
+    t.pickShape(SHAPE_LINE); t.aimPlace(-47, -55); t.u.r.beginFirstPoint(); t.frame(); t.answerFixed(-50, -50);
+    t.aimPlace(-60.2, 33.1);
+    check(countGc(box2, GC_FIXED_POINT) == 1 && box2.coincidentGroups.size() >= 2, "UI ilk nokta: baş sabit, uç yapışık");
+    s.sceneOk("UI ilk nokta"); t.sceneOk("UI ilk nokta snap");
+}
+
+// Nokta aracı: konan noktanın X / Y'si şeritte durur, yazılan değer Sabit Nokta olur (kullanıcı isteği 2026-12-26).
+static void test_ui_drawn_point_coordinates() {
+    printf("test_ui_drawn_point_coordinates\n");
+    ShapeBox box; UiSession s(box);
+    double v[5];
+    const auto kind = [&] { s.u.r.getDrawnSizes(v); return (int)v[0]; };
+    const auto open = [&] { s.u.r.beginSizeOf(s.u.r.drawnShapeIndex(0)); return s.fixedOpen(); };
+    s.pickShape(SHAPE_POINT);
+    check(kind() == 0 && s.u.r.drawnShapeIndex(0) == -1, "UI nokta: çizmeden şerit yok");
+    s.aimPlace(20, 30); s.frame();
+    check(box.shapes.size() == 1 && kind() == 4 && approx(v[1], 20, 1e-4) && approx(v[3], 30, 1e-4) && v[2] == 0.0, "UI nokta: X / Y görünür");
+    check(open(), "UI nokta: değer penceresi açılır");
+    s.u.r.cancelFixedPointRequest(); s.frame();
+    check(kind() == 4 && v[2] == 0.0 && countGc(box, GC_FIXED_POINT) == 0, "UI nokta: İptal bir şey değiştirmez");
+    open(); s.answerFixed(-12.125, 7.5); s.frame();
+    auto* p = dynamic_cast<Point*>(box.shapes[0]);
+    check(p && std::hypot(p->x + 12.125, p->y - 7.5) < 1e-9 && countGc(box, GC_FIXED_POINT) == 1 && p->isFullyConstrained, "UI nokta: yazılan yere sabitlendi, yeşil");
+    check(kind() == 4 && v[2] == 1.0 && v[4] == 1.0 && approx(v[1], -12.125, 1e-9), "UI nokta: şerit verilmiş gösterir");
+    open(); s.answerFixed(0, 0); s.frame();
+    check(p && std::hypot(p->x, p->y) < 1e-9 && countGc(box, GC_FIXED_POINT) == 1, "UI nokta: yeniden yazınca eski yer kalkar");
+    s.aimPlace(60, -40); s.frame();
+    check(box.shapes.size() == 2 && kind() == 4 && v[2] == 0.0 && approx(v[1], 60, 1e-4) && countGc(box, GC_FIXED_POINT) == 1, "UI nokta: sonraki nokta serbest başlar");
+    s.tap(-60, 50); s.frame();
+    check(box.shapes.size() == 3 && kind() == 4 && approx(v[1], -60, 1e-4), "UI nokta: kalemle konunca da görünür");
+    s.pickShape(SHAPE_LINE);
+    check(kind() == 0, "UI nokta: araç değişince kaybolur");
+    s.aimPlace(-80, -60); s.aimPlace(-30, -70); s.frame();
+    s.u.r.setSnapEnabled(true);
+    s.pickShape(SHAPE_POINT); s.aimPlace(-80, -60); s.frame();
+    check(box.shapes.size() == 5 && kind() == 0 && s.u.r.drawnShapeIndex(0) == -1, "UI nokta: bir uca yapışan noktada şerit yok");
+    box.undo(); s.u.r.onSceneReplaced(); s.frame();
+    check(kind() == 0, "UI nokta: geri alınca iz kalmaz");
+}
+
+// Dikdörtgene yalnız En verilince ölçüsüz Boy (ve üst kenarın yeri) kaymaz, tekrarlanan düzenlemede de birikmez (2026-12-26).
+static void test_ui_width_keeps_undimensioned_height() {
+    printf("test_ui_width_keeps_undimensioned_height\n");
+    for (int edge : {2, 3}) {             // 2: En (alt kenar), 3: Boy (sol kenar)
+        ShapeBox box; UiSession s(box);
+        s.drawRect(-45, 60, 56.852, 60 - 83.333);
+        auto L = [&](int i) { return static_cast<Line*>(box.shapes[i]); };
+        Line* sized = L(edge); Line* other = L(5 - edge);
+        const double keep = lineLen(other);
+        double worst = 0, miss = 0; bool ok = true;
+        for (int k = 0; k < 40; ++k) {
+            const double v = k % 2 ? 100.0 : 50.0;
+            ok = ok && box.addLength(sized, v);
+            worst = std::max(worst, std::fabs(lineLen(other) - keep));
+            miss = std::max(miss, std::fabs(lineLen(sized) - v));
+        }
+        printf("  %s 50 <-> 100, 40 kez: ölçüsüz kenar en çok %.1e kaydı, ölçü hatası %.1e\n", edge == 2 ? "En" : "Boy", worst, miss);
+        check(ok && miss < 1e-9, "Ölçü her seferinde tam uygulanır");
+        check(worst < 1e-9, "Ölçüsüz kenarın boyu değişmez");
+        check(hardResidualMax(box, sized) < 1e-9 && box.consumeConstraintWarning().empty(), "Kısıtlar tam, uyarı yok");
+    }
+}
+
 static void test_ui_box_select_and_delete() {
     printf("test_ui_box_select_and_delete\n");
     ShapeBox box; UiSession s(box);
@@ -2373,6 +2556,10 @@ void register_ui_modes() {
     RUN(test_ui_delete_constraint_by_icon);
     RUN(test_ui_delete_constraint_by_dimension_number);
     RUN(test_ui_dimension_label_edit_and_drag);
+    RUN(test_ui_drawn_size_bar);
+    RUN(test_ui_drawn_point_coordinates);
+    RUN(test_ui_width_keeps_undimensioned_height);
+    RUN(test_ui_first_point_coordinates);
     RUN(test_ui_box_select_and_delete);
     RUN(test_ui_rotate_scale_pivot_on_own_grip);
     RUN(test_fuzz_found_vertical_on_rect_edge_is_rejected);

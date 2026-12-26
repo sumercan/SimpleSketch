@@ -3,6 +3,8 @@
 #include <cmath>
 #include <algorithm>
 
+static constexpr double kMinSide = 0.01;   // mm
+
 RectDrawTool::RectDrawTool() = default;
 
 RectDrawTool::~RectDrawTool() {
@@ -41,7 +43,9 @@ void RectDrawTool::onTouch(int action, double worldX, double worldY,
                                           false, 0.0, 0.0, zoomLevel);
         double dx = outSnapResult.x - startWorldPos.x;
         double dy = outSnapResult.y - startWorldPos.y;
-        if (dx * dx + dy * dy < 1.0) {
+        // Köşegen uzun olsa da TEK kenar sıfıra inebilir: Snap iki köşeyi aynı eksene çekince sıfır genişlikte dikdörtgen
+        // (iki sıfır boylu çizgi) kalıyor, sonraki ölçüler boş yere reddediliyordu (metamorfik tohum 235, 2026-12-24).
+        if (dx * dx + dy * dy < 1.0 || std::fabs(dx) < kMinSide || std::fabs(dy) < kMinSide) {
             isDrawing = false;
             hasPreview = false;
             outSnapResult.type = SnapManager::SNAP_NONE;

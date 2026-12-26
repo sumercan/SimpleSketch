@@ -11,6 +11,8 @@
 #include "../../primitives/Line.h"
 #include <unordered_map>
 #include <algorithm>
+#include <array>
+#include <map>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -385,6 +387,56 @@ static bool solveWithMidpointPinned(ShapeBox* box, Shape* anchor, Shape* a, Shap
     return false;
 }
 
+// ÖLÇÜSÜZ KOMŞU BOYUN KAYMASI (2026-12-26): başlangıç tahmini yalnız ölçülen çizgiyi oynatınca dikdörtgenin yan kenarları EĞİK
+// başlıyor, çözücü onları doğrulturken ölçüsüz Boy'u uzatıyordu (101.852 → 50: +0.0064; 50 ↔ 100 arası 200 değişiklikte +0.74).
+// Uçların kayması eklemlerden ve Yatay / Dikey çizgilerden komşulara taşınır: dik parça eğilmeden, çözüme oturmuş başlar.
+// Yalnız başlangıç tahminidir. Çizgi olmayan üyeye, Sabit Nokta'ya ya da çelişen kaymaya rastlarsa ya da taşınacak
+// Yatay / Dikey komşu yoksa hiçbir komşu oynatılmaz (eğik mekanizmalarda tahmin eskisi gibi kalır).
+static void carryAxisNeighbours(ShapeBox* box, Line* line, const double (&move)[2][2]) {
+    using Key = std::pair<Line*, int>;                        // çizgi + kanal (0 x1, 1 y1, 2 x2, 3 y2)
+    std::map<Key, double> shift;
+    std::vector<Key> queue;
+    bool clean = true, carried = false;
+    const auto put = [&](Line* l, int channel, double d) {
+        const auto [it, fresh] = shift.insert({{l, channel}, d});
+        if (fresh) queue.push_back({l, channel});
+        else if (std::fabs(it->second - d) > 1e-9) clean = false;
+    };
+    for (int e = 0; e < 2; ++e) for (int axis = 0; axis < 2; ++axis) put(line, 2 * e + axis, move[e][axis]);
+    for (size_t i = 0; i < queue.size() && clean; ++i) {
+        Line* l = queue[i].first;
+        const int channel = queue[i].second, axis = channel % 2;
+        const ShapeType grip = channel < 2 ? START_POINT : END_POINT;
+        const double d = shift[queue[i]];
+        if (d == 0.0) continue;
+        for (const auto& gc : box->geometricConstraints)
+            if (gc.type == GC_FIXED_POINT && gc.shape == l) clean = false;
+        if (l != line && box->hasGeometricConstraint(l, axis == 0 ? GC_VERTICAL : GC_HORIZONTAL)) {
+            put(l, (channel + 2) % 4, d);
+            carried = true;
+        }
+        for (const auto& g : box->coincidentGroups) {
+            if (std::find(g.members.begin(), g.members.end(), std::pair<Shape*, ShapeType>(l, grip)) == g.members.end()) continue;
+            for (const auto& m : g.members) {
+                auto* other = dynamic_cast<Line*>(m.first);
+                if (!other || (m.second != START_POINT && m.second != END_POINT)) { clean = false; break; }
+                put(other, (m.second == START_POINT ? 0 : 2) + axis, d);
+            }
+        }
+    }
+    if (!clean || !carried) return;
+    std::map<Line*, std::array<double, 4>> to;
+    for (const auto& kv : shift) {
+        Line* l = kv.first.first;
+        if (l == line) continue;
+        to.insert({l, {l->x1, l->y1, l->x2, l->y2}}).first->second[kv.first.second] += kv.second;
+    }
+    for (const auto& kv : to) {
+        kv.first->updateFromGrip(START_POINT, kv.second[0], kv.second[1], 0.0, 0.0);
+        kv.first->updateFromGrip(END_POINT,   kv.second[2], kv.second[3], 0.0, 0.0);
+    }
+}
+
 bool DimensionalConstraints::addLengthOnce(ShapeBox* box, Shape* line, double value) {
     if (!box || !dynamic_cast<Line*>(line) || value <= 0.0f) return false;
     ConstraintSolver::DimensionEditGuard guard(box, line);
@@ -413,6 +465,8 @@ bool DimensionalConstraints::addLengthOnce(ShapeBox* box, Shape* line, double va
             const double dx = l->x2 - l->x1, dy = l->y2 - l->y1, L = std::hypot(dx, dy);
             if (L < 1e-9) return;
             const double hx = 0.5 * value * dx / L, hy = 0.5 * value * dy / L;
+            const double move[2][2] = {{mx - hx - l->x1, my - hy - l->y1}, {mx + hx - l->x2, my + hy - l->y2}};
+            carryAxisNeighbours(box, l, move);
             l->updateFromGrip(START_POINT, mx - hx, my - hy, 0.0, 0.0);
             l->updateFromGrip(END_POINT,   mx + hx, my + hy, 0.0, 0.0);
         });

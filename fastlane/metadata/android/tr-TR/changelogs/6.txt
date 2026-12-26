@@ -1,0 +1,3 @@
+• Çizerken ölçü ver: çizgi, daire ya da dikdörtgen çiz, alttaki sayıya dokunup ölçüsünü yaz. Noktanın ve şeklin ilk noktasının yerini de yazabilirsin. Kapatmak için: Ayarlar → Çizim.
+• Çizime başlamadan önce ilk üç alıştırma kartı tamamlanır.
+• Dikdörtgenin eni değişince boyu artık az da olsa kaymaz.

@@ -412,7 +412,14 @@ bool ConstraintHitTester::constraintIconAnchor(const GeometricConstraint& gc, in
             if (side != 0 && side != 1) return false;
             float cx, cy, r;
             if (!constraintCircleOf(side == 0 ? gc.shape : gc.shapeB, cx, cy, r)) return false;
-            const float ang = 0.7853982f; // 45°, GC_RADIUS ölçü ikonuyla aynı varsayılan açı
+            float ang = 0.7853982f; // 45°, GC_RADIUS ölçü ikonuyla aynı varsayılan açı
+            // Yay 45°'den geçmiyorsa simge boşlukta kalıyordu (metamorfik tohum 214, 2026-12-24): yayın ortasına konur.
+            if (auto* arc = dynamic_cast<Arc*>(side == 0 ? gc.shape : gc.shapeB)) {
+                const auto d = arc->getIntersectionData().arc;
+                double off = std::fmod((double)ang - d.startAngle, 2.0 * M_PI);
+                if (off < 0) off += 2.0 * M_PI;
+                if (off > d.sweepAngle) ang = (float)(d.startAngle + 0.5 * d.sweepAngle);
+            }
             outX = cx + r * std::cos(ang) + gc.iconSlot[side] * kIconStepPx / zoomLevel;   // dışa doğru yan yana
             outY = cy + r * std::sin(ang);
             return true;

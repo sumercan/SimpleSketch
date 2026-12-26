@@ -24,6 +24,7 @@ public:
     int placedPoints() const override { return isDrawing ? 1 : 0; }
     glm::dvec2 lastPlaced() const override { return startWorldPos; }
     void restartStep() override { currentWorldPos = startWorldPos; }
+    void movePlaced(double x, double y) override { startWorldPos = currentWorldPos = {x, y}; }
 
 private:
     Basic_Ring* previewRing = nullptr;

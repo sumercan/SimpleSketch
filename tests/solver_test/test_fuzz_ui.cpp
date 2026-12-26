@@ -1278,6 +1278,265 @@ void test_chamfer_relaxed_retry_rejects_inconsistent() {
 
 } // namespace
 
+// 2026-12-24, tohum 235 / 313: Snap iki köşeyi aynı eksene (ya da yay başlangıcını merkeze) çekince sıfır boylu şekil kalıyordu.
+void test_meta_found_snap_degenerate_shapes_not_created() {
+    printf("test_meta_found_snap_degenerate_shapes_not_created\n");
+    {
+        ShapeBox box; UiSession s(box, /*snap=*/true); s.u.symInput = true;
+        check(s.drawRect(-9.9204427574134115, -55.196002827248506, 6.1200177420898072, -70.604795041894292) == 0,
+              "Snap iki köşeyi Y eksenine çekti: sıfır genişlikte dikdörtgen oluşmaz");
+        check(s.drawRect(20, -20, 60, -50) == 4, "olağan dikdörtgen oluşur");
+    }
+    {
+        ShapeBox box; UiSession s(box, /*snap=*/true); s.u.symInput = true;
+        s.drawRect(9.4920594785241406, 58.173424042696865, -35.523064629510934, 83.830218386162102);
+        const size_t n = box.shapes.size();
+        fuzzArc(s, 7.9759406287598722, 56.008186593938717, 11.045319754019744, 116.83293748830098, -67.409323766581167);
+        check(box.shapes.size() == n, "Snap yay başlangıcını merkeze çekti: sıfır yarıçaplı yay oluşmaz");
+        fuzzArc(s, 50, -60, 20, 10, 80);
+        check(box.shapes.size() == n + 1, "olağan yay oluşur");
+    }
+}
+
+// 2026-12-24, tohum 236: bağlı ucu yerinden kaldıran orta nokta dönüşü mümkün paraleli reddettiriyordu (sahnenin 300 küçük
+// kaydırmasında 140 ret). Küçültülmüş A dizisi; sade kurulumla üretilemedi (çözücü yoluna duyarlı).
+void test_meta_found_seed236_parallel_false_reject() {
+    printf("test_meta_found_seed236_parallel_false_reject\n");
+    ShapeBox box; UiSession s(box, /*snap=*/true); s.u.symInput = true;
+    s.drawLine(-39.241135379594141, 111.10297934362259, -27.793249706690979, 53.509933433742106);
+    s.drawLine(-39.241134643554688, 111.10296630859375, -23.706008622371243, -103.09299436416424);
+    s.drawCircle(-71.251516416352302, -86.401197068927104, 11.937234337931667);
+    s.drawLine(-71.251510620117188, -86.401191711425781, -6.1850073428142309, -37.043777013485197);
+    s.drawLine(-40.223799265462588, -103.65133094953029, -45.235112335200384, -30.237749150836791);
+    s.setMode(DISTANCE_V); s.tap(-70.268847471529256, -86.405477972940574); s.tap(-40.223800738967959, -30.237745285034677);
+    check(s.answer(s.dialogDefault() * 1.2912559599409896), "tohum 236: Dikey Mesafe diyaloğu"); fuzzCloseDialogs(s);
+    s.setMode(PARALLEL); s.tap(-40.223800738933654, 34.847700779865946); s.tap(-21.464350204619649, -54.618055832642241);
+    check(countGc(box, GC_PARALLEL) == 1, "ucu eksende olan çizgi dikeye paralel yapılabiliyor");
+    s.sceneOk("tohum 236");
+}
+
+// 2026-12-24, tohum 214: Eş Yarıçap simgesi 45°'den geçmeyen yayda boşlukta duruyordu.
+void test_equal_radius_icon_lies_on_arc() {
+    printf("test_equal_radius_icon_lies_on_arc\n");
+    ShapeBox box; UiSession s(box);
+    fuzzArc(s, -40, 0, 20, 200, 60); fuzzArc(s, 40, 0, 20, 20, 60);
+    check(box.shapes.size() == 2 && box.addEqualRadius(box.shapes[0], box.shapes[1]), "iki yay eş yarıçap");
+    for (int side = 0; side < 2; ++side) {
+        float x, y;
+        const bool ok = ConstraintHitTester::constraintIconAnchor(box.geometricConstraints.back(), side, 1.0f, x, y);
+        check(ok && TrimTool::pointLiesOnShape(side ? box.shapes[1] : box.shapes[0], x, y, 0.01f), "Eş Yarıçap simgesi yayın üstünde");
+    }
+}
+
+// 2026-12-24, tohum 229 (kullanıcı kararı): dizinin / eşliğin İLK şekli silinince bağ ve ölçü kalanlara devredilir.
+static void deleteShapes(UiSession& s, const std::vector<Shape*>& v) {
+    s.box.clearSelectionsExcept(nullptr);
+    for (Shape* q : v) ShapeRepository::selectWholeShape(q);
+    fuzzDeleteSelected(s);
+}
+static std::vector<Ring*> ringsOf(ShapeBox& b) { std::vector<Ring*> v; for (Shape* s : b.shapes) if (auto* r = dynamic_cast<Ring*>(s)) v.push_back(r); return v; }
+static std::vector<double> ringSig(ShapeBox& b) { std::vector<double> v; for (Ring* r : ringsOf(b)) { v.push_back(r->x); v.push_back(r->y); v.push_back(r->radius); } return v; }
+void test_delete_hub_hands_over_relations() {
+    printf("test_delete_hub_hands_over_relations\n");
+    // Daire dizisi + ilk dairede çap ölçüsü; her daire için ayrı: hangisi silinirse silinsin kalan üçü eş ve ölçülü.
+    for (int which = 0; which < 4; ++which) {
+        ShapeBox box; UiSession s(box);
+        s.drawCircle(-60, 0, 8);
+        s.setMode(ARRAY); s.tap(-52, 0); s.tap(-22, 0); check(s.answer(4), "dizi diyaloğu"); fuzzCloseDialogs(s);
+        check(box.addRadius(ringsOf(box)[0], 8.0), "ilk daireye yarıçap"); box.pushState();
+        std::vector<double> want = ringSig(box); want.erase(want.begin() + 3 * which, want.begin() + 3 * which + 3);
+        deleteShapes(s, {ringsOf(box)[which]});
+        const std::string tag = "dizi, silinen " + std::to_string(which);
+        check(ringSig(box) == want, tag + ": kalanlar yerinden oynamadı");
+        check(countGc(box, GC_EQUAL_RADIUS) == 2 && countGc(box, GC_RADIUS) == 1, tag + ": eşlik ve ölçü kaldı");
+        for (auto& g : box.geometricConstraints) if (g.type == GC_RADIUS) { check(box.addRadius(g.shape, 5.0), tag + ": ölçü değişti"); break; }
+        for (Ring* r : ringsOf(box)) check(std::fabs(r->radius - 5.0) < 1e-6, tag + ": kalan daire yeni çapta");
+        box.pushState(); s.sceneOk(tag);
+    }
+    // Dizinin ilk dairesi + ilk omurgası birlikte: adım ölçüsü ve yönü sonraki omurgaya geçer.
+    {
+        ShapeBox box; UiSession s(box);
+        s.drawCircle(-60, 0, 8);
+        s.setMode(ARRAY); s.tap(-52, 0); s.tap(-22, 0); s.answer(4); fuzzCloseDialogs(s);
+        Shape* spine = nullptr;
+        for (Shape* q : box.shapes) if (q->isConstruction) { spine = q; break; }
+        deleteShapes(s, {ringsOf(box)[0], spine});
+        check(countGc(box, GC_LENGTH) == 1 && countGc(box, GC_HORIZONTAL) == 1, "adım ölçüsü ve yönü devredildi");
+        for (auto& g : box.geometricConstraints) if (g.type == GC_LENGTH) { check(box.addLength(g.shape, 25.0), "adım değişti"); break; }
+        auto r = ringsOf(box);
+        check(r.size() == 3 && std::fabs(r[1]->x - r[0]->x - 25) < 1e-6 && std::fabs(r[2]->x - r[1]->x - 25) < 1e-6, "kalan dizi yeni adımda");
+        box.pushState(); s.sceneOk("adım devri");
+    }
+    // Eğik dizi (tohum 229): adım Yatay + Dikey Mesafe; ilk dikdörtgenin sağ altı kutuyla siliniyor.
+    {
+        ShapeBox box; UiSession s(box, true); s.u.symInput = true;
+        s.drawRect(32.532460831547581, 43.085304658503077, 15.038988393285123, -15.119763191128584);
+        s.setMode(ARRAY); s.tap(25.399733995583198, -15.119755744934082); s.tap(24.340897525549579, -3.8494753154407064); s.answer(4); fuzzCloseDialogs(s);
+        s.setMode(BOX_SELECT); s.drag(30.254419314288413, 6.9905365968446063, 60.50651574204155, -28.462664616047526); fuzzDeleteSelected(s);
+        check(countGc(box, GC_DISTANCE_H) == 1 && countGc(box, GC_DISTANCE_V) == 1, "eğik dizi: adım ölçüsü kaldı");
+        check(countGc(box, GC_PARALLEL) == 19 && countGc(box, GC_EQUAL_LENGTH) == 19, "eğik dizi: 20 omurganın bağı kaldı (tek yıldız)");
+        s.sceneOk("eğik dizi");
+    }
+    // Elle verilen bağlar: A=B, A=C, A∥B, A∥C ve A'da uzunluk; A silinir. Gereksiz kayıt eklenmez, Yatay elle çizilmişse devredilmez.
+    {
+        ShapeBox box; UiSession s(box);
+        Line* a = s.drawLine(-50, 60, 10, 60); Line* b = s.drawLine(-50, 20, 5, 28); Line* c = s.drawLine(5, -25, -50, -20);
+        check(box.addHorizontal(a) && box.addEqualLength(a, b) && box.addEqualLength(a, c) && box.addParallel(a, b) && box.addParallel(a, c) &&
+              box.addLength(a, 50.0), "elle kurulum"); box.pushState();
+        const double bx = b->x1, by = b->y1;
+        deleteShapes(s, {a});
+        check(b->x1 == bx && b->y1 == by, "elle: kalan çizgi oynamadı");
+        check(countGc(box, GC_EQUAL_LENGTH) == 1 && countGc(box, GC_PARALLEL) == 1 && countGc(box, GC_LENGTH) == 1 && countGc(box, GC_HORIZONTAL) == 0,
+              "elle: B=C, B∥C ve uzunluk kaldı");
+        check(box.addLength(b, 40.0) && std::fabs(std::hypot(c->x2 - c->x1, c->y2 - c->y1) - 40) < 1e-6, "elle: B değişince C de değişir");
+        box.pushState(); s.sceneOk("elle");   // geri al/yinele sahneyi yeniden kurar: işaretçiler tazelenir
+        deleteShapes(s, {box.shapes[0]});
+        check(countGc(box, GC_EQUAL_LENGTH) == 0 && countGc(box, GC_PARALLEL) == 0 && countGc(box, GC_LENGTH) == 1, "tek kalan: ölçü onda, bağ yok");
+        box.undo(); box.undo(); box.undo(); s.u.r.onSceneReplaced(); s.frame();
+        check(countLines(box) == 3 && countGc(box, GC_EQUAL_LENGTH) == 2, "geri al: ilk bağlar geri geldi");
+    }
+    // Zincir A=B=C, ucu silinir: yeni kayıt yok; ölçü zaten kalanlardaysa ikinci ölçü eklenmez.
+    {
+        ShapeBox box; UiSession s(box);
+        Ring* a = s.drawCircle(-50, 50, 10); Ring* b = s.drawCircle(0, 50, 12); Ring* c = s.drawCircle(50, 50, 14);
+        check(box.addEqualRadius(a, b) && box.addEqualRadius(b, c) && box.addRadius(c, 9.0), "zincir");
+        deleteShapes(s, {a});
+        check(countGc(box, GC_EQUAL_RADIUS) == 1 && countGc(box, GC_RADIUS) == 1, "zincir ucu: kayıt artmadı");
+        deleteShapes(s, {b, c});
+        check(box.geometricConstraints.empty(), "hepsi silinince bağ kalmadı");
+    }
+}
+
+// 2026-12-24 (kullanıcı, telefonda): dizinin uçtaki dairesi silinince ona giden yardımcı çizgi sarkmaz; ortadaki silinince aralık korunur.
+static int guideCount(ShapeBox& b) { int n = 0; for (Shape* s : b.shapes) n += s->isConstruction; return n; }
+void test_delete_array_end_removes_dangling_guide() {
+    printf("test_delete_array_end_removes_dangling_guide\n");
+    auto array = [](UiSession& s, int n, double dy) {
+        s.drawCircle(-60, 0, 8);
+        s.setMode(ARRAY); s.tap(-52, 0); s.tap(-22, dy); s.answer(n); fuzzCloseDialogs(s);
+    };
+    auto setStep = [](ShapeBox& b, double v) {
+        for (auto& g : b.geometricConstraints) if (g.type == GC_LENGTH) return b.addLength(g.shape, v);
+        return false;
+    };
+    // Kullanıcının çizimi: ilk (0) ya da son (3) daire → 2 çizgi, adım ölçüsü duruyor ve çalışıyor; ortadaki → 3 çizgi.
+    const int guides[4] = {2, 3, 3, 2};
+    for (int which = 0; which < 4; ++which) {
+        const std::string tag = "silinen " + std::to_string(which);
+        ShapeBox box; UiSession s(box); array(s, 4, 0);
+        check(box.addRadius(ringsOf(box)[0], 8.0), "yarıçap"); box.pushState();
+        const std::vector<double> all = ringSig(box);
+        deleteShapes(s, {ringsOf(box)[which]});
+        check(guideCount(box) == guides[which], tag + ": yardımcı çizgi sayısı " + std::to_string(guideCount(box)));
+        check(countGc(box, GC_LENGTH) == 1 && countGc(box, GC_HORIZONTAL) == 1 && countGc(box, GC_RADIUS) == 1, tag + ": adım ve yarıçap ölçüsü duruyor");
+        check(setStep(box, 24.0), tag + ": adım 24"); box.pushState();
+        auto r = ringsOf(box);
+        const double g0 = r[1]->x - r[0]->x, g1 = r[2]->x - r[1]->x;
+        check(std::fabs(g0 - (which == 1 ? 48 : 24)) < 1e-6 && std::fabs(g1 - (which == 2 ? 48 : 24)) < 1e-6, tag + ": aralıklar yeni adımda");
+        s.sceneOk(tag);
+        box.undo(); box.undo(); s.u.r.onSceneReplaced(); s.frame();
+        check(ringSig(box) == all && guideCount(box) == 3, tag + ": geri al ilk hâli getirir");
+    }
+    // Ortadaki, sonra ilk: ikinci silmede zincir üçüncü daireye kadar temizlenir.
+    {
+        ShapeBox box; UiSession s(box); array(s, 4, 0);
+        deleteShapes(s, {ringsOf(box)[1]}); deleteShapes(s, {ringsOf(box)[0]});
+        check(guideCount(box) == 1 && countGc(box, GC_LENGTH) == 1, "ortadaki + ilk: tek çizgi ve adım ölçüsü kaldı");
+        deleteShapes(s, {ringsOf(box)[1]});
+        check(guideCount(box) == 0 && box.shapes.size() == 1 && box.coincidentGroups.empty(), "tek daire kalınca çizgi kalmadı");
+    }
+    // Eğik adım (Yatay + Dikey Mesafe) de sıradakine geçer.
+    {
+        ShapeBox box; UiSession s(box); array(s, 4, 20);
+        deleteShapes(s, {ringsOf(box)[0]});
+        check(guideCount(box) == 2 && countGc(box, GC_DISTANCE_H) == 1 && countGc(box, GC_DISTANCE_V) == 1, "eğik: iki adım ölçüsü duruyor");
+        s.sceneOk("eğik");
+    }
+    // Dikdörtgen dizisi: ilk dikdörtgen bütünüyle silinince ona giden bütün çizgiler gider, adım kalır.
+    {
+        ShapeBox box; UiSession s(box);
+        s.drawRect(-70, 20, -50, 0);
+        s.setMode(ARRAY); s.tap(-60, 0); s.tap(-30, 0); s.answer(3); fuzzCloseDialogs(s);
+        const int before = guideCount(box);
+        deleteShapes(s, {box.shapes[0], box.shapes[1], box.shapes[2], box.shapes[3]});
+        check(before > 0 && guideCount(box) == before / 2 && countLines(box) - guideCount(box) == 8, "dikdörtgen: ilk adımın çizgileri gitti");
+        check(countGc(box, GC_LENGTH) == 1, "dikdörtgen: adım ölçüsü kaldı");
+        s.sceneOk("dikdörtgen dizisi");
+    }
+    // Silinen dairede başka bir şekil duruyorsa (kullanıcının çizgisi) omurga tutulur; kullanıcının kendi yardımcı çizgisi silinmez.
+    {
+        ShapeBox box; UiSession s(box); array(s, 3, 0);
+        Line* l = s.drawLine(-60, 40, -20, 60);
+        check(box.addCoincident(l, START_POINT, ringsOf(box)[0], CENTER_POINT_RING), "çizgi merkeze bağlandı"); box.pushState();
+        deleteShapes(s, {ringsOf(box)[0]});
+        check(guideCount(box) == 2, "merkeze bağlı çizgi varken omurga kalır");
+        ShapeBox b2; UiSession t(b2);
+        Ring* a = t.drawCircle(-40, 0, 8); t.drawCircle(20, 0, 8);
+        Line* u = t.drawLine(-40, 40, 20, 40); u->isConstruction = true;
+        check(b2.addCoincident(u, START_POINT, a, CENTER_POINT_RING) && b2.addCoincident(u, END_POINT, ringsOf(b2)[1], CENTER_POINT_RING), "kullanıcı ekseni");
+        b2.pushState(); deleteShapes(t, {a});
+        check(guideCount(b2) == 1, "kullanıcının yardımcı çizgisi kalır");
+    }
+}
+
+// 2026-12-24 (kullanıcı kararı): Döndür kopyalarında da uçtaki kopyanın yardımcı çizgisi gider, adım açısı kalanlara geçer.
+void test_delete_rotated_copy_removes_dangling_guide() {
+    printf("test_delete_rotated_copy_removes_dangling_guide\n");
+    auto visibleAngles = [](ShapeBox& b) { std::vector<GeometricConstraint> v; for (auto& g : b.geometricConstraints) if (g.type == GC_ANGLE && !g.hidden) v.push_back(g); return v; };
+    auto polar = [](UiSession& s, int n) { s.drawCircle(50, 0, 8); s.setMode(ROTATE); s.tap(58, 0); s.tap(0, 0); check(s.answerRotate(40, n, false), "Döndür"); fuzzCloseDialogs(s); };
+    auto ang = [](Ring* a, Ring* b) { double d = (std::atan2(b->y, b->x) - std::atan2(a->y, a->x)) * 180 / M_PI; return d < 0 ? d + 360 : d; };
+    const int guides[4] = {3, 4, 4, 3};
+    for (int which = 0; which < 4; ++which) {
+        const std::string tag = "silinen kopya " + std::to_string(which);
+        ShapeBox box; UiSession s(box); polar(s, 4);
+        check(guideCount(box) == 4 && visibleAngles(box).size() == 1, tag + ": dört çizgi, tek görünen açı");
+        for (Shape* q : box.shapes) if (q->isConstruction) { check(box.addLength(q, 50.0), "ilk çizgiye uzunluk"); break; }
+        box.pushState();
+        const auto all = ringSig(box); auto want = all; want.erase(want.begin() + 3 * which, want.begin() + 3 * which + 3);
+        deleteShapes(s, {ringsOf(box)[which]});
+        check(ringSig(box) == want, tag + ": kalanlar oynamadı");
+        check(guideCount(box) == guides[which], tag + ": yardımcı çizgi sayısı " + std::to_string(guideCount(box)));
+        check(countGc(box, GC_EQUAL_LENGTH) == guides[which] - 1 && countGc(box, GC_LENGTH) == 1, tag + ": eşlik ve uzunluk duruyor");
+        auto v = visibleAngles(box);
+        check(v.size() == 1, tag + ": görünen adım açısı duruyor");
+        if (v.size() == 1) check(AngleConstraint::addAngleFromUser(&box, v[0].shape, v[0].shapeB, CMC_GRIP, 30.0), tag + ": adım 30°");
+        box.pushState();
+        auto r = ringsOf(box);
+        check(std::fabs(ang(r[0], r[1]) - (which == 1 ? 60 : 30)) < 1e-6 && std::fabs(ang(r[1], r[2]) - (which == 2 ? 60 : 30)) < 1e-6, tag + ": bütün kopyalar yeni adımda");
+        s.sceneOk(tag);
+        box.undo(); box.undo(); s.u.r.onSceneReplaced(); s.frame();
+        check(ringSig(box) == all && guideCount(box) == 4, tag + ": geri al ilk hâli getirir");
+    }
+    {   // ortadaki, sonra ilk → iki çizgi birden gider; tek kopya kalınca ölçüsüz çizgi de gider, ölçülü çizgi kalır
+        for (bool measured : {false, true}) {
+            const std::string tag = measured ? "ölçülü" : "ölçüsüz";
+            ShapeBox box; UiSession s(box); polar(s, 4);
+            if (measured) { for (Shape* q : box.shapes) if (q->isConstruction) { box.addLength(q, 50.0); break; } box.pushState(); }
+            deleteShapes(s, {ringsOf(box)[1]}); deleteShapes(s, {ringsOf(box)[0]});
+            check(guideCount(box) == 2 && visibleAngles(box).size() == 1, tag + ": ortadaki + ilk: iki çizgi ve görünen açı");
+            s.sceneOk(tag);
+            deleteShapes(s, {ringsOf(box)[0]});
+            check(ringsOf(box).size() == 1 && guideCount(box) == (measured ? 1 : 0), tag + ": tek kopya");
+        }
+    }
+    {   // hepsi birden; dikdörtgen döndürme; kullanıcının yön verdiği omurga kalır
+        ShapeBox box; UiSession s(box); polar(s, 4);
+        auto r = ringsOf(box); deleteShapes(s, {r[0], r[1], r[2], r[3]});
+        check(box.shapes.empty(), "bütün kopyalar silinince çizgi kalmadı");
+        ShapeBox b2; UiSession t(b2);
+        t.drawRect(40, 10, 60, -10); t.setMode(ROTATE); t.tap(50, 10); t.tap(0, 0); check(t.answerRotate(60, 3, false), "dikdörtgen Döndür"); fuzzCloseDialogs(t);
+        const int before = guideCount(b2);
+        deleteShapes(t, {b2.shapes[0], b2.shapes[1], b2.shapes[2], b2.shapes[3]});
+        check(before > 0 && guideCount(b2) == before * 2 / 3 && countLines(b2) - guideCount(b2) == 8, "dikdörtgen: ilk kopyanın çizgileri gitti");
+        check(visibleAngles(b2).size() == 1, "dikdörtgen: görünen adım açısı duruyor");
+        t.sceneOk("dikdörtgen Döndür");
+        ShapeBox b3; UiSession u(b3); polar(u, 3);
+        for (Shape* q : b3.shapes) if (q->isConstruction) { check(b3.addHorizontal(q), "omurgaya Yatay"); break; }
+        b3.pushState(); deleteShapes(u, {ringsOf(b3)[0]});
+        check(guideCount(b3) == 3 && countGc(b3, GC_HORIZONTAL) == 1, "yön verilmiş omurga kalır");
+    }
+}
+
 static void test_fuzz_ui_0() { printf("test_fuzz_ui_0\n"); fuzzShard(0, 8); }
 static void test_fuzz_ui_1() { printf("test_fuzz_ui_1\n"); fuzzShard(1, 8); }
 static void test_fuzz_ui_2() { printf("test_fuzz_ui_2\n"); fuzzShard(2, 8); }
@@ -1298,6 +1557,12 @@ static void test_meta_ui_7() { printf("test_meta_ui_7\n"); metaShard(7, 8); }
 
 
 void register_fuzz_ui() {
+    RUN(test_meta_found_snap_degenerate_shapes_not_created);
+    RUN(test_meta_found_seed236_parallel_false_reject);
+    RUN(test_equal_radius_icon_lies_on_arc);
+    RUN(test_delete_hub_hands_over_relations);
+    RUN(test_delete_array_end_removes_dangling_guide);
+    RUN(test_delete_rotated_copy_removes_dangling_guide);
     RUN(test_meta_found_seed142_coincident_member_choice);
     RUN(test_meta_found_seed142_fully_constrained_flag);
     RUN(test_meta_found_seed102_distance_false_reject);

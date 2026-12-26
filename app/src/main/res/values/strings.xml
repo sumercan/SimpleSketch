@@ -95,13 +95,16 @@
     <string name="tutorial_type_value">%1$s (type %2$d)</string>
     <string name="tutorial_pick_distance">Tap Distance.</string>
     <string name="tutorial_length_first">Tap the bottom edge, type 50, then tap Apply.</string>
+    <string name="tutorial_size_first">Its size is shown at the bottom. Tap the Width number, type 50, then tap Apply.</string>
+    <string name="tutorial_size_second">Now tap the Height number, type 30, then tap Apply.</string>
+    <string name="tutorial_size_other">Now tap the Width number, type 30, then tap Apply.</string>
     <string name="tutorial_ok_length">The edge is now exactly that long</string>
     <string name="tutorial_length_second">Tap the left edge, type 30, then tap Apply.</string>
     <string name="tutorial_length_other">Tap the bottom edge, type 30, then tap Apply.</string>
     <string name="tutorial_ok_second">Both dimensions are set!</string>
     <string name="tutorial_edit">Now change it: double-tap the number %1$s and type %2$d.</string>
     <string name="tutorial_ok_edited">See? The rectangle adapted to the new dimension</string>
-    <string name="tutorial_finish">That\'s it! Draw roughly, then set exact dimensions.\n\nIn your own drawing, Save, Export DXF and Help are in the ☰ menu.</string>
+    <string name="tutorial_finish">That\'s it! Draw roughly, then set exact dimensions. If you don\'t need one, ignore the number and keep drawing.\n\nIn your own drawing, Save, Export DXF and Help are in the ☰ menu.</string>
     <string name="tools_open_view">Tap the View button at the bottom right.</string>
     <string name="tools_open_view_again">Open View again.</string>
     <string name="tools_ruler_off">Tap Ruler. The rulers along the edges will disappear.</string>
@@ -142,6 +145,7 @@
     <string name="learn_card_title">Continue learning</string>
     <string name="learn_card_hide">Remove this card</string>
     <string name="learn_card_hidden">Removed. You can find it under the ? icon</string>
+    <string name="news_size_bar_sub">Draw the shape, then tap the number at the bottom and type its size.</string>
     <string name="news_cross">Draw with a cross</string>
     <string name="news_cross_sub">A cross sits above your finger, so you can see where the point goes. It is placed when you lift. To draw the old way: Settings → Drawing with → Pen.</string>
     <string name="news_select">Select with the cross</string>
@@ -296,6 +300,11 @@
     <string name="menu_redo">Redo</string>
     <string name="menu_select">Select</string>
     <string name="select_aim_hint">Select: move the cross onto a shape or an endpoint and lift.</string>
+    <string name="size_length">Length</string>
+    <string name="size_radius">Radius</string>
+    <string name="size_width">Width</string>
+    <string name="size_height">Height</string>
+    <string name="select_nothing">Nothing to select yet. To draw, pick a tool from the pencil button.</string>
     <string name="select_move">Move Selection</string>
     <string name="select_delete">Delete Selection</string>
     <string name="menu_recalculate">Recalculate</string>
@@ -476,6 +485,8 @@
     <string name="draw_mode_finger_note">A cross sits above your finger; the point is placed when you lift. An S Pen still draws from its tip.</string>
     <string name="draw_mode_pen">Pen</string>
     <string name="draw_mode_pen_note">Draws from where you touch: press, drag, lift.</string>
+    <string name="settings_size_bar">Dimension while drawing</string>
+    <string name="settings_size_bar_note">The first point\'s position and the size of the shape you draw appear at the bottom; tap a number to change it.</string>
     <string name="settings_constraints">Constraints and dimensions</string>
     <string name="constraints_state">Constraints: %1$s</string>
     <string name="constraints_auto">Auto-hide</string>

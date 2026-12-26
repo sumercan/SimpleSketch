@@ -618,6 +618,255 @@ SelectionResult ShapeRepository::findShapeNearestBody(ShapeBox* box, float world
     return best;
 }
 
+// ► BAĞ MERKEZİ SİLİNİNCE BAĞ KALANLARA DEVREDİLİR (kullanıcı kararı 2026-12-24, metamorfik tohum 229). Eş Yarıçap / Eş Uzunluk /
+// Paralel geçişlidir ama kayıtlar yıldız biçiminde: Dizi hepsini İLK parçaya bağlar, kullanıcı da çoğu kez aynı şekli tekrar seçer.
+// Merkez silinince kalanların eşliği (ve merkeze yazılmış çap / uzunluk / adım ölçüsü) uyarısız düşüyordu; ortadaki silinince
+// düşmüyordu. Yeni kayıtlar zaten SAĞLANAN bağlardır: geometri oynamaz. (FreeCAD 1.1.4 siler — denendi; bilerek ayrılıyoruz.)
+static bool isAngleBetweenGuides(ShapeBox* box, const GeometricConstraint& gc);
+static void handOverRelations(ShapeBox* box, const std::vector<Shape*>& toDelete) {
+    const std::set<Shape*> dead(toDelete.begin(), toDelete.end());
+    auto dying = [&](Shape* s) { return dead.count(s) > 0; };
+    auto& gcs = box->geometricConstraints;
+
+    // Türe göre bağlı küme: `seed`den o türün kenarlarıyla ulaşılan şekiller (ölenler üzerinden, istenirse geçmeden).
+    auto component = [&](Shape* seed, GeometricConstraintType type, bool throughDead) {
+        std::set<Shape*> seen{seed};
+        for (std::vector<Shape*> todo{seed}; !todo.empty();) {
+            Shape* s = todo.back(); todo.pop_back();
+            for (const auto& gc : gcs) {
+                if (gc.type != type || !gc.shape || !gc.shapeB) continue;
+                Shape* o = gc.shape == s ? gc.shapeB : gc.shapeB == s ? gc.shape : nullptr;
+                if (o && (throughDead || !dying(o)) && seen.insert(o).second) todo.push_back(o);
+            }
+        }
+        return seen;
+    };
+    auto firstSurvivor = [&](const std::set<Shape*>& set, auto ok) -> Shape* {   // sahne sırası: sonuç belirlenimli
+        for (Shape* s : box->shapes) if (!dying(s) && set.count(s) && ok(s)) return s;
+        return nullptr;
+    };
+
+    // 1) Ölçüler (bağlar daha yerindeyken bakılır). Kümede aynı ölçüyü taşıyan biri kalıyorsa devretmeye gerek yok.
+    auto hasOwn = [&](const std::set<Shape*>& set, GeometricConstraintType type) {
+        return std::any_of(gcs.begin(), gcs.end(), [&](const GeometricConstraint& g) {
+            return g.type == type && g.shape && !dying(g.shape) && set.count(g.shape) && (!g.shapeB || g.shapeB == g.shape);
+        });
+    };
+    for (size_t i = 0; i < gcs.size(); ++i) {
+        Shape* s = gcs[i].shape;
+        if (!s || !dying(s)) continue;
+        const GeometricConstraintType type = gcs[i].type;
+        std::set<Shape*> peers;
+        if (type == GC_LENGTH) peers = component(s, GC_EQUAL_LENGTH, true);
+        else if (type == GC_RADIUS) peers = component(s, GC_EQUAL_RADIUS, true);
+        // Yön yalnız Dizi / Aynala gibi araçların YARDIMCI çizgisinde devredilir (adımın yönü adım ölçüsünün parçası).
+        else if ((type == GC_HORIZONTAL || type == GC_VERTICAL) && s->isConstruction) peers = component(s, GC_PARALLEL, true);
+        else if ((type == GC_DISTANCE_H || type == GC_DISTANCE_V) && gcs[i].shapeB == s) {   // çizginin kendi yatay/dikey boyu
+            const auto eq = component(s, GC_EQUAL_LENGTH, true);
+            for (Shape* q : component(s, GC_PARALLEL, true)) if (eq.count(q)) peers.insert(q);
+        } else continue;
+        if (hasOwn(peers, type)) continue;
+        Shape* heir = firstSurvivor(peers, [&](Shape* q) { return type == GC_RADIUS || dynamic_cast<Line*>(q); });
+        if (!heir) continue;
+        if (gcs[i].shapeB == s) {
+            gcs[i].shapeB = heir;
+            auto* o = dynamic_cast<Line*>(s); auto* n = dynamic_cast<Line*>(heir);
+            if (o && n && (o->x2 - o->x1) * (n->x2 - n->x1) + (o->y2 - o->y1) * (n->y2 - n->y1) < 0)
+                std::swap(gcs[i].gripA, gcs[i].gripB);   // ters çizilmiş eş: işaretli taraf aynı kalsın
+        }
+        gcs[i].shape = heir;
+        gcs[i].labelAutoSlot = -1;
+    }
+
+    // Döndür'ün GÖRÜNEN tek adım açısı ölen omurgadaysa sıradaki gizli adım açısı görünür olur (önce aynı zincir, sonra aynı pivot).
+    for (size_t i = 0; i < gcs.size(); ++i) {
+        const GeometricConstraint lost = gcs[i];
+        if (lost.hidden || !isAngleBetweenGuides(box, lost) || (!dying(lost.shape) && !dying(lost.shapeB))) continue;
+        std::set<Shape*> chain{lost.shape, lost.shapeB};
+        auto sameStep = [&](const GeometricConstraint& g) { return isAngleBetweenGuides(box, g) && std::fabs(g.value - lost.value) < 1e-4; };
+        for (bool grew = true; grew;) {
+            grew = false;
+            for (const auto& g : gcs)
+                if (sameStep(g) && chain.count(g.shape) != chain.count(g.shapeB)) { chain.insert(g.shape); chain.insert(g.shapeB); grew = true; }
+        }
+        const int pivot = box->findGroupFor(lost.shape, START_POINT);
+        GeometricConstraint* heir = nullptr; bool heirInChain = false, shown = false;
+        for (auto& g : gcs) {
+            if (!sameStep(g) || dying(g.shape) || dying(g.shapeB) || box->findGroupFor(g.shape, START_POINT) != pivot) continue;
+            const bool in = chain.count(g.shape) > 0;
+            if (!g.hidden) { shown = true; break; }
+            if (!heir || (in && !heirInChain)) { heir = &g; heirInChain = in; }
+        }
+        if (heir && !shown) { heir->hidden = heir->bulkHidden = false; heir->labelAutoSlot = -1; }
+    }
+
+    // 2) Bağın kendisi: ölen şekil yüzünden kopan parçalar ilk kalana bağlanır (parça başına TEK kayıt).
+    for (GeometricConstraintType type : {GC_EQUAL_RADIUS, GC_EQUAL_LENGTH, GC_PARALLEL}) {
+        std::set<Shape*> done;
+        for (Shape* s : toDelete) {
+            if (done.count(s)) continue;
+            const auto whole = component(s, type, true);
+            done.insert(whole.begin(), whole.end());
+            Shape* root = firstSurvivor(whole, [](Shape*) { return true; });
+            if (!root) continue;
+            auto joined = component(root, type, false);
+            while (Shape* next = firstSurvivor(whole, [&](Shape* q) { return !joined.count(q); })) {
+                // Görünürlük: kopan parçanın ölenlere olan kayıtlarının hepsi gizliyse yenisi de gizli doğar.
+                const auto part = component(next, type, false);
+                bool hidden = true, bulk = true;
+                for (const auto& g : gcs) {
+                    if (g.type != type || !((part.count(g.shape) && dying(g.shapeB)) || (part.count(g.shapeB) && dying(g.shape)))) continue;
+                    hidden = hidden && g.hidden; bulk = bulk && g.bulkHidden;
+                }
+                GeometricConstraint link{type, root, next};
+                link.hidden = hidden; link.bulkHidden = hidden && bulk;
+                gcs.push_back(link);
+                joined.insert(part.begin(), part.end());
+            }
+        }
+    }
+}
+
+// ► BOŞTA KALAN DİZİ OMURGASI (kullanıcı 2026-12-24: "yardımcı çizgi ise silinmedi"). Dizinin UÇTAKİ parçası silinince ona giden
+// yardımcı çizgi (ArrayTool linkArray) sarkıyordu; o da silinir, adım ölçüsü handOverRelations ile sıradakine geçer. ORTADAKİ parça
+// silinince omurgalar KALIR: iki yandaki parçaların aralığını onlar tutar. Kullanıcının kendi yardımcı çizgisi omurga sayılmaz.
+static bool isArraySpine(ShapeBox* box, Shape* s) {
+    auto* l = dynamic_cast<Line*>(s);
+    if (!l || !l->isConstruction) return false;
+    const int g0 = box->findGroupFor(s, START_POINT), g1 = box->findGroupFor(s, END_POINT);
+    if (g0 < 0 || g1 < 0 || g0 == g1) return false;
+    bool par = false, eq = false, len = false, dir = false, dh = false, dv = false;
+    for (const auto& gc : box->geometricConstraints) {
+        if (gc.shape != s && gc.shapeB != s) continue;
+        Shape* o = gc.shape == s ? gc.shapeB : gc.shape;
+        const bool guide = o && o != s && o->isConstruction;
+        par |= gc.type == GC_PARALLEL && guide;
+        eq  |= gc.type == GC_EQUAL_LENGTH && guide;
+        len |= gc.type == GC_LENGTH;
+        dir |= gc.type == GC_HORIZONTAL || gc.type == GC_VERTICAL;
+        dh  |= gc.type == GC_DISTANCE_H && o == s;
+        dv  |= gc.type == GC_DISTANCE_V && o == s;
+    }
+    if (par && eq) return true;                       // adım omurgasına (ya da öbür omurgalara) bağlı
+    if (!((len && dir) || (dh && dv))) return false;
+    // İki parçalık dizinin tek omurgası: iki ucunda birbirinin ötelenmişi olan iki şeklin AYNI ucu.
+    for (const auto& a : box->coincidentGroups[g0].members) {
+        if (a.first->isConstruction) continue;
+        for (const auto& b : box->coincidentGroups[g1].members) {
+            if (b.first->isConstruction || a.first == b.first || a.second != b.second) continue;
+            const auto da = a.first->getIntersectionData(), db = b.first->getIntersectionData();
+            if (da.category != db.category) continue;
+            const double eps = 1e-3;
+            if (da.category == CAT_RING && std::fabs(da.ring.radius - db.ring.radius) < eps) return true;
+            if (da.category == CAT_ARC && std::fabs(da.arc.radius - db.arc.radius) < eps) return true;
+            if (da.category == CAT_POINT) return true;
+            if (da.category == CAT_LINE && std::hypot((da.line.x2 - da.line.x1) - (db.line.x2 - db.line.x1),
+                                                      (da.line.y2 - da.line.y1) - (db.line.y2 - db.line.y1)) < eps) return true;
+        }
+    }
+    return false;
+}
+
+// Döndür'ün omurgaları (RotateTool linkPolar) pivottan çıkar: ortak başlangıç, aralarında Eş Uzunluk ve sıradakiyle adım AÇISI.
+static bool isAngleBetweenGuides(ShapeBox* box, const GeometricConstraint& gc) {
+    if (gc.type != GC_ANGLE || !gc.shape || !gc.shapeB || !gc.shape->isConstruction || !gc.shapeB->isConstruction) return false;
+    const int ga = box->findGroupFor(gc.shape, START_POINT);
+    return ga >= 0 && ga == box->findGroupFor(gc.shapeB, START_POINT);
+}
+static bool isPolarSpoke(ShapeBox* box, Shape* s) {
+    if (!dynamic_cast<Line*>(s) || !s->isConstruction) return false;
+    bool eq = false, ang = false;
+    for (const auto& gc : box->geometricConstraints) {
+        if (gc.shape != s && gc.shapeB != s) continue;
+        Shape* o = gc.shape == s ? gc.shapeB : gc.shape;
+        eq  |= gc.type == GC_EQUAL_LENGTH && o && o != s && o->isConstruction;
+        ang |= isAngleBetweenGuides(box, gc);
+    }
+    return eq && ang;
+}
+
+static void addDanglingSpines(ShapeBox* box, std::vector<Shape*>& toDelete) {
+    std::set<Shape*> dead(toDelete.begin(), toDelete.end());
+    std::vector<Shape*> spines;
+    for (Shape* s : box->shapes) if (!dead.count(s) && isArraySpine(box, s)) spines.push_back(s);
+    std::vector<Shape*> spokes;
+    for (Shape* s : box->shapes) if (!dead.count(s) && isPolarSpoke(box, s)) spokes.push_back(s);
+    std::set<Shape*> spineSet(spines.begin(), spines.end());
+    spineSet.insert(spokes.begin(), spokes.end());
+    // Kullanıcı omurganın KENDİSİNE bir şey bağladıysa (başka şekille kısıt; Döndür'de ayrıca yön ya da konum kısıtı) omurga kalır.
+    auto userHeld = [&](Shape* s, bool spoke) {
+        for (const auto& gc : box->geometricConstraints) {
+            if (gc.shape != s && gc.shapeB != s && gc.axisShape != s) continue;
+            Shape* o = gc.shape == s ? gc.shapeB : gc.shape;
+            if (o && o != s) { if (!dead.count(o) && !spineSet.count(o)) return true; }
+            else if (spoke && gc.type != GC_LENGTH) return true;   // uzunluk eşlere devredilir (handOverRelations)
+        }
+        return false;
+    };
+    // Düğüm (çakışık grup) tutuluyor mu: eksene / orijine sabit, omurga olmayan bir şekil duruyor ya da ucunda başka bir kısıt var.
+    auto held = [&](int g) {
+        const auto& grp = box->coincidentGroups[g];
+        if (grp.pin != CMC_GRIP) return true;
+        for (const auto& m : grp.members) {
+            if (dead.count(m.first)) continue;
+            if (!spineSet.count(m.first)) return true;
+            for (const auto& gc : box->geometricConstraints) {
+                if (gc.shape == gc.shapeB) continue;   // omurganın kendi adım ölçüsü
+                Shape* other = gc.shape == m.first ? gc.shapeB : gc.shape;
+                if (((gc.shape == m.first && gc.gripA == m.second) || (gc.shapeB == m.first && gc.gripB == m.second)) &&
+                    !(other && dead.count(other))) return true;
+            }
+        }
+        return false;
+    };
+    auto touchedByDelete = [&](int g) {
+        for (const auto& m : box->coincidentGroups[g].members) if (dead.count(m.first)) return true;
+        return false;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (Shape* s : spines) {
+            if (dead.count(s)) continue;
+            const int g[2] = {box->findGroupFor(s, START_POINT), box->findGroupFor(s, END_POINT)};
+            for (int e = 0; e < 2; ++e) {
+                if (!touchedByDelete(g[e]) || held(g[e]) || userHeld(s, false)) continue;
+                // Bu düğümden BAŞKA bir düğüme giden omurga varsa zincirin ortasıdır → kalır (ikiz omurgalar aynı yere gider).
+                bool through = false;
+                for (const auto& m : box->coincidentGroups[g[e]].members) {
+                    if (m.first == s || dead.count(m.first)) continue;
+                    const int far = box->findGroupFor(m.first, m.second == START_POINT ? END_POINT : START_POINT);
+                    through |= far != g[1 - e];
+                }
+                if (through) continue;
+                dead.insert(s); toDelete.push_back(s); changed = true;
+                break;
+            }
+        }
+        // Döndür: açı zincirinin UCUNDAKİ omurga, ucu boşsa gider; ortadaki kalır (iki yanın açısını o taşır).
+        for (Shape* s : spokes) {
+            if (dead.count(s)) continue;
+            const int ge = box->findGroupFor(s, END_POINT);
+            bool touched = ge >= 0 && touchedByDelete(ge);
+            std::set<Shape*> alive;
+            for (const auto& gc : box->geometricConstraints) {
+                if ((gc.shape != s && gc.shapeB != s) || !isAngleBetweenGuides(box, gc)) continue;
+                Shape* o = gc.shape == s ? gc.shapeB : gc.shape;
+                if (dead.count(o)) touched = true; else alive.insert(o);
+            }
+            if (!touched || alive.size() > 1 || userHeld(s, true)) continue;
+            if (ge >= 0 && held(ge)) {
+                // Ucunda bir kopya duruyor. Dizi tek kopyaya indiyse ve omurga hiç ölçü taşımıyorsa artık bir işlevi yok.
+                const bool measured = std::any_of(box->geometricConstraints.begin(), box->geometricConstraints.end(), [&](const GeometricConstraint& gc) {
+                    return gc.type == GC_LENGTH && gc.shape && (gc.shape == s || std::any_of(box->geometricConstraints.begin(), box->geometricConstraints.end(),
+                        [&](const GeometricConstraint& e) { return e.type == GC_EQUAL_LENGTH && ((e.shape == s && e.shapeB == gc.shape) || (e.shapeB == s && e.shape == gc.shape)); }));
+                });
+                if (!alive.empty() || measured) continue;
+            }
+            dead.insert(s); toDelete.push_back(s); changed = true;
+        }
+    }
+}
+
 void ShapeRepository::deleteSelected(ShapeBox* box) {
     std::vector<Shape*> toDelete;
     for (auto* s : box->shapes) {
@@ -661,6 +910,8 @@ void ShapeRepository::deleteSelected(ShapeBox* box) {
             if (std::find(toDelete.begin(), toDelete.end(), vc) == toDelete.end()) toDelete.push_back(vc);
     }
 
+    addDanglingSpines(box, toDelete);
+
     // ► UCA BAĞLI KISIT, UÇ SİLİNMEYEN BİR ÇAKIŞIK ORTAKTA YAŞIYORSA ORTAĞA TAŞINIR (2026-11-27, metamorfik test; Kırp'taki
     // kuralın aynısı, editing/TrimTool.cpp). Köşedeki ölçü hangi kenarın ucuna bağlıysa o kenar silinince düşüyordu.
     auto dying = [&](Shape* q) { return std::find(toDelete.begin(), toDelete.end(), q) != toDelete.end(); };
@@ -682,8 +933,11 @@ void ShapeRepository::deleteSelected(ShapeBox* box) {
         rehome(sa, ga);
         if (gc.type != GC_POINT_ON_SHAPE) rehome(sb, gb);   // Nokta-Şekil'de shapeB eğridir, nokta değil
         if (sb && sa == sb && ga == gb) continue;            // kendine ölçü olurdu: eski hâliyle silinsin
+        if (gc.shape == gc.shapeB && ((sa && dying(sa)) || (sb && dying(sb)))) continue;   // tek ucu taşınabildi: handOverRelations
         gc.shape = sa; gc.gripA = ga; gc.shapeB = sb; gc.gripB = gb;
     }
+
+    handOverRelations(box, toDelete);
 
     for (auto* s : toDelete) {
         box->removeConstraintsFor(s);

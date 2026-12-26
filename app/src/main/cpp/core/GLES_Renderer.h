@@ -200,6 +200,16 @@ public:
     // addDistance/addAngle'daki "erase-then-push" deseni).
     void beginDimensionEdit(int gcIndex);
 
+    // Çizim şeridi (Kotlin DrawnSizeBar). out[5]: tür, sonra iki kez {değer, verilmiş mi}. Tür 0 yok; 1 çizgi, 2 daire,
+    // 3 dikdörtgen: AZ ÖNCE çizilen şeklin ölçüleri; 4: yarım şeklin ilk noktası (X, Y).
+    void getDrawnSizes(double* out);
+    // Şeritteki ölçünün şekli (box->shapes sırası; yoksa -1) ve onun değer diyaloğu (verilmişse düzenleme). Oturum kaydına SIRA
+    // yazılır: şerit durumu kayıt parçaları arasında taşınmaz.
+    int  drawnShapeIndex(int part);
+    void beginSizeOf(int shapeIndex);
+    // İlk noktanın X/Y diyaloğu; onaylanınca nokta taşınır, şekil oluşunca Sabit Nokta eklenir.
+    void beginFirstPoint();
+
 private:
     GLuint shaderProgram = 0;
     float screenWidth, screenHeight;
@@ -450,6 +460,7 @@ private:
     Shape*    fixedPointApplyShape = nullptr;
     ShapeType fixedPointApplyGrip  = NONE;
     bool      fixedPointValueReady = false;
+    bool      fixedPointIsDraft = false;    // istek henüz oluşmamış şeklin ilk noktası için (beginFirstPoint)
     double     fixedPointXToApply = 0.0f, fixedPointYToApply = 0.0f;
 
     InputHandler* inputHandler = nullptr;

@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
         // iki parmağın yere inmesi için biraz daha cömert davranılıyor.)
         const val TWO_FINGER_TAP_MS = 300L
 
+        private const val SCENE_EMPTY = 1 shl 14               // NativeLib.getEditState
         private const val PREFS = "SimpleSketchPrefs"          // ProjectStore ile aynı dosya
         private const val LIST_REFRESH_MS = 300L
         private const val KEY_HINTS = "tool_hints_enabled"
@@ -97,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var orthoRow: View
     private lateinit var rulerView: RulerView
     private lateinit var selectionButtons: SelectionButtons
+    private lateinit var drawnSizeBar: DrawnSizeBar
     // Kısıtlama Listesi paneli (alttan açılan liste) — bkz. setupConstraintListPanel
     private lateinit var constraintListPanel: LinearLayout
     private lateinit var constraintListRows: LinearLayout
@@ -178,7 +180,12 @@ class MainActivity : AppCompatActivity() {
         emptyTap = false
         editPopup = EditPopup.show(glSurfaceView, canvasDownX, canvasDownY, tutorial?.let { it.editCommands and SelectTutorial.SELECT_COMMAND != 0 } ?: true,
             { nativeLib.getEditState() and (tutorial?.editCommands ?: -1) }) { command, done ->
-            if (command == R.string.menu_select) { startSelectAim(true); return@show }
+            if (command == R.string.menu_select) {
+                // Boş çizimde artı çıkmaz: bir kullanıcı onu çizim aracı sanıp boşta gezdirdi (2026-12-25).
+                if (nativeLib.getEditState() and SCENE_EMPTY != 0) showNothingToSelect(true)
+                else startSelectAim(true)
+                return@show
+            }
             glSurfaceView.queueEvent {
                 when (command) {
                     R.string.menu_undo -> nativeLib.undoProject()
@@ -380,10 +387,14 @@ class MainActivity : AppCompatActivity() {
             }
             listOf(findViewById<View>(R.id.bottomAppBar), shapeSelector, constraintSelector, dimensionSelector, editSelector, viewButton, btnDelete, btnMove).forEach(::collect)
             for (i in 0 until viewCard.childCount) viewCard.getChildAt(i).takeIf { it.hasOnClickListeners() }?.let(found::add)
+            found += drawnSizeBar.fieldViews
             found
         }
         override fun worldToScreen(x: Double, y: Double) = rulerView.worldToScreen(x, y)
+        override fun gridCorner(p: PointF) = rulerView.gridCorner(p)
         override fun exitTool() = exitToSelectMode(notify = false)
+        override fun allowSizeBar(on: Boolean) { drawnSizeBar.allowed = on }
+        override fun sizeField(index: Int) = drawnSizeBar.sizeField(index)
         override fun finishTutorial() = leaveTutorial()
     }
 
@@ -471,9 +482,16 @@ class MainActivity : AppCompatActivity() {
         glSurfaceView.setPreserveEGLContextOnPause(true)
         rulerView = findViewById(R.id.rulerView)
         selectionButtons = setupSelectionButtons()
+        drawnSizeBar = DrawnSizeBar(findViewById(R.id.drawnSizeBar), onPickPoint = {
+            nativeLib.beginFirstPoint()
+            checkPendingFixedPointRequest()
+        }) {
+            nativeLib.beginDrawnSize(it)
+            checkPendingDimensionRequest()
+        }
         val myRenderer = MyGLRenderer(nativeLib, this,
             onRendererCreated = { pushUiStateToNative() },
-            onViewDrawn = rulerView::update, onSelectionDrawn = selectionButtons::update)
+            onViewDrawn = rulerView::update, onSelectionDrawn = selectionButtons::update, onSizesDrawn = drawnSizeBar::update)
         glSurfaceView.setRenderer(myRenderer)
         // Pil: yalnız bir şey değişince çizilir. İstekler çekirdekten gelir (native-lib.cpp SceneEdit).
         glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -499,6 +517,7 @@ class MainActivity : AppCompatActivity() {
         toolHintText = findViewById(R.id.tvToolHint)
         findViewById<ImageButton>(R.id.btnToolHintClose).setOnClickListener {
             if (selectAim) { startSelectAim(false); return@setOnClickListener }
+            if (nothingToSelect) { showNothingToSelect(false); return@setOnClickListener }
             setHintsEnabled(false)
             showToast(getString(R.string.toast_hints_off), quick = false)
         }
@@ -520,6 +539,7 @@ class MainActivity : AppCompatActivity() {
             fingerMode = !fingerMode
             updateToolHint()
         }
+        drawnSizeBar.allowed = tutorial == null && ViewSettings.sizeBar(this)      // alıştırmada kartın istediği düğmeden başkası çalışmaz
         if (tutorial != null) {     // alıştırma cetveli ve ızgarayı kendi yönetir; anlattığı kısıtlar hep görünür
             showConstraintsAs(ConstraintView.CUSTOM)
             return
@@ -583,9 +603,10 @@ class MainActivity : AppCompatActivity() {
         val text = if (hintsEnabled()) IconHelp.textFor(this, button?.contentDescription, fingerMode && !penInUse) else null
         when {
             selectAim -> toolHintText.setText(R.string.select_aim_hint)       // ipuçları kapalıyken de: başka işareti yok
+            nothingToSelect -> toolHintText.setText(R.string.select_nothing)
             text != null -> toolHintText.text = IconHelp.styled(text)
         }
-        toolHintBar.visibility = if (selectAim || text != null) View.VISIBLE else View.GONE
+        toolHintBar.visibility = if (selectAim || nothingToSelect || text != null) View.VISIBLE else View.GONE
     }
 
     private fun applyPanelLayout() {
@@ -602,6 +623,10 @@ class MainActivity : AppCompatActivity() {
                 .also { it.bottomMargin = barHeight; editSelector.layoutParams = it }
             (viewButton.layoutParams as CoordinatorLayout.LayoutParams)
                 .also { it.bottomMargin = barHeight + it.rightMargin; viewButton.layoutParams = it }
+            findViewById<View>(R.id.drawnSizeBar).let { bar ->
+                bar.layoutParams = (bar.layoutParams as CoordinatorLayout.LayoutParams)
+                    .also { it.bottomMargin = (viewButton.layoutParams as CoordinatorLayout.LayoutParams).bottomMargin }
+            }
             (viewCard.layoutParams as CoordinatorLayout.LayoutParams).also {
                 it.bottomMargin = barHeight + viewButton.height + it.rightMargin * 5 / 3   // düğmenin 8dp üstü
                 viewCard.layoutParams = it
@@ -900,6 +925,7 @@ class MainActivity : AppCompatActivity() {
             toolPanels.forEach { it.translationY = -list.toFloat() }     // şerit listenin üstünde durur
             val lift = -(list + (toolPanels.firstOrNull { it.visibility == View.VISIBLE }?.height ?: 0)).toFloat()
             viewButton.translationY = lift
+            findViewById<View>(R.id.drawnSizeBar).translationY = lift
             viewCard.translationY = lift
             selectionButtons.relayout()
         }
@@ -1147,6 +1173,16 @@ class MainActivity : AppCompatActivity() {
             nativeLib.deselectAll()
             checkSelectedShapeInfo()
         }
+        updateToolHint()
+    }
+
+    // Boş çizimde Seç: uyarı üst satırda, toast değil (toast tam da anlattığı kalem düğmesini örtüyordu).
+    private var nothingToSelect = false
+    private val hideNothingToSelect = Runnable { showNothingToSelect(false) }
+    private fun showNothingToSelect(on: Boolean) {
+        toastHandler.removeCallbacks(hideNothingToSelect)
+        nothingToSelect = on
+        if (on) toastHandler.postDelayed(hideNothingToSelect, 6000L)
         updateToolHint()
     }
 
@@ -1860,6 +1896,7 @@ class MainActivity : AppCompatActivity() {
     private fun setMode(mode: Int) {
         currentMode = mode
         selectAim = false
+        nothingToSelect = false
         nativeLib.setMode(mode)
         syncToolHighlight()
         refreshShapeButtons()

@@ -60,6 +60,7 @@ cpp/utils/Geometry | Kesişim / geometri yardımcıları
 cpp/utils/Utils | Shader yükleme, GL hata denetimi
 java/com/ms/simplesketch/BugReport | Hata raporu: süreç başında çökme denetimi (session.alive + ApplicationExitInfo → session.prev.ssrec), ≡ → Hata Bildir (MARK + zip + FileProvider paylaşım); SimpleSketchApp
 java/com/ms/simplesketch/FingerAim | Parmak modu: artı parmağın üstünde, nokta kalkışta; uç sürüklerken yukarı süzülme
+java/com/ms/simplesketch/DrawnSizeBar | Az önce çizilen şeklin ölçü şeridi: sayıya dokununca değer diyaloğu
 java/com/ms/simplesketch/SelectionButtons | Seçilenin yanındaki taşı tutamağı ve çöp kutusu: yerleşim, sürükleme
 java/com/ms/simplesketch/IconHelp | Araç açıklamaları: uzun basma baloncuğu + üstteki ipucu satırı
 java/com/ms/simplesketch/Tutorial | Rehberlerin ortak altyapısı: görev kartı, ✓ geçişi, hedef halkası/parmak katmanı

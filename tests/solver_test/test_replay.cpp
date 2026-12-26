@@ -148,6 +148,8 @@ ReplayResult replayFile(const std::string& path, ShapeBox& box, bool verbose, in
         if (op == "DDMOVE") { float x, y; ss >> x >> y; r->updateDimensionDrag(x, y); continue; }
         if (op == "DDEND") { r->endDimensionDrag(); continue; }
         if (op == "DEDIT") { int i; ss >> i; r->beginDimensionEdit(i); continue; }
+        if (op == "DSIZE") { int i; ss >> i; r->beginSizeOf(i); continue; }
+        if (op == "DPOINT") { r->beginFirstPoint(); continue; }
         if (op == "ZOOM") { float x, y, k; ss >> x >> y >> k; r->handleZoom(x, y, k); continue; }
         if (op == "MODE") { int m; ss >> m; r->setMode(m); continue; }
         if (op == "MODEKEEP") { int m; ss >> m; r->setMode(m, false); continue; }

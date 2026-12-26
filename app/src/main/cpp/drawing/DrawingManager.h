@@ -62,6 +62,23 @@ public:
     bool carriedOrtho() const { return committedOrtho; }
     void restoreCarriedSnaps(std::vector<ShapeRepository::SnapTarget> v, bool ortho) { committedSnaps = std::move(v); committedOrtho = ortho; }
 
+    // Son çizilen şeklin ölçülebilir parçaları (DrawnSizeBar): nokta, çizgi → kendisi, daire → kendisi, dikdörtgen → alt ve sol kenar.
+    // Başka şekil çizilince, araç değişince ve sahne yenilenince boşalır.
+    const std::vector<Shape*>& drawnParts() const { return drawn; }
+    void forgetDrawn() { drawn.clear(); }
+    // Parmak modunda ilk nokta kondu, ikincisi bekleniyor (çizgi, daire, dikdörtgen).
+    bool firstPointPlaced() const {
+        return aimFlow && placedPoints() == 1 &&
+               (currentDrawShape == SHAPE_LINE || currentDrawShape == SHAPE_RING || currentDrawShape == SHAPE_RECT);
+    }
+    // Yeri elle yazılabilir mi: bir uca / eksene / gövdeye yapışan noktanın yeri zaten bağlıdır (kullanıcı kararı 2026-12-26).
+    bool firstPointFree() const { return firstPointPlaced() && committedSnaps.empty(); }
+    bool firstPointFixed() const { return firstFix.on; }
+    glm::dvec2 firstPoint() const { return activeTool->lastPlaced(); }
+    bool firstPointIsCenter() const { return currentDrawShape == SHAPE_RING; }
+    // Noktayı taşır; şekil oluşunca o uca Sabit Nokta eklenir (aynı geri alma adımı). Yarım şekil bırakılırsa iz kalmaz.
+    void fixFirstPoint(double x, double y);
+
     SnapManager snapManager;
     std::vector<TouchEvent> touchQueue;
 
@@ -69,6 +86,7 @@ private:
     ShapeBox* box;
     DrawShape currentDrawShape = SHAPE_LINE;
     bool constructionMode = false;
+    std::vector<Shape*> drawn;
 
     PointDrawTool pointTool;
     LineDrawTool lineTool;
@@ -99,7 +117,13 @@ private:
     // committedSnaps'i sıfırlar (2026-11-18, yay aracı).
     std::vector<ShapeRepository::SnapTarget> pendingSnaps;
     bool pendingOrtho = false;
-    void clearSnapState() { committedSnaps.clear(); committedOrtho = false; pendingSnaps.clear(); pendingOrtho = false; }
+    struct FirstFix { bool on = false; double x = 0.0, y = 0.0; };
+    FirstFix firstFix, pendingFix;      // committedSnaps / pendingSnaps ile aynı yaşam
+    void applyFirstFix(size_t firstNew);
+    void clearSnapState() {
+        committedSnaps.clear(); committedOrtho = false; pendingSnaps.clear(); pendingOrtho = false;
+        firstFix = pendingFix = FirstFix();
+    }
     int lastSnapAction = -1;
     bool previewWillBeGrip() const;
 

@@ -2,6 +2,8 @@
 #include "../../utils/Utils.h"
 #include <cmath>
 
+static constexpr double kMinRadius = 0.01;   // mm
+
 ArcDrawTool::ArcDrawTool() = default;
 
 void ArcDrawTool::trackSweep(double x, double y) {
@@ -86,7 +88,9 @@ void ArcDrawTool::drawPreview(GLuint shaderProgram, ShapeBox* box) {
     if (pendingCreate) {
         double adx = pendingWorldX - pendingStartX;
         double ady = pendingWorldY - pendingStartY;
-        if (adx * adx + ady * ady >= 1.0) {
+        // Snap başlangıcı merkezin üstüne çekebiliyor: kiriş uzun olsa da yarıçap 0 olurdu (metamorfik tohum 313, 2026-12-24).
+        const double startR = std::hypot(pendingStartX - pendingCenterX, pendingStartY - pendingCenterY);
+        if (adx * adx + ady * ady >= 1.0 && startR >= kMinRadius) {
             if (!pendingClockwise) {
                 box->create_arc(pendingCenterX, pendingCenterY,
                                 pendingStartX, pendingStartY,

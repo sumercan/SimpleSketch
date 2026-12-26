@@ -1,0 +1,3 @@
+• Dimension while drawing: draw a line, circle or rectangle, then tap the number at the bottom and type its size. You can also type the position of a point or of the first point of a shape. To turn it off: Settings → Drawing.
+• The first three practice cards are now required before you start drawing.
+• Changing the width of a rectangle no longer shifts its height slightly.

@@ -65,19 +65,21 @@ bool GeometricConstraints::removeGeometricConstraintAt(ShapeBox* box, int index)
 // 100 → 576 birim yapıyor; Paralel 5°'lik düzeltmede bile %14 uzatıyordu. Kullanıcının
 // niyeti dönmedir. PointOnShape'teki "çözümden ÖNCE niyete izdüşür" ile aynı fikir:
 // çözücü sağlanmış bir durumla başlar, yalnızca bağlantıları (çakışık uçlar vb.) düzeltir.
-static void rotateLineAboutMid(Line* l, double ux, double uy) {
+// `t`: dönmenin sabit noktası (0 = başlangıç, 0.5 = orta, 1 = bitiş).
+static void rotateLineAbout(Line* l, double ux, double uy, double t) {
     const double n = std::hypot(ux, uy);
     if (!l || n < 1e-12) return;
     ux /= n; uy /= n;
     const double dx = (double)l->x2 - l->x1, dy = (double)l->y2 - l->y1;
-    const double half = 0.5 * std::hypot(dx, dy);
-    if (half < 1e-9) return;
+    const double len = std::hypot(dx, dy);
+    if (len < 2e-9) return;
     if (dx * ux + dy * uy < 0.0) { ux = -ux; uy = -uy; }
-    const double mx = 0.5 * ((double)l->x1 + l->x2), my = 0.5 * ((double)l->y1 + l->y2);
-    l->updateFromGrip(START_POINT, (mx - half * ux), (my - half * uy), 0.0f, 0.0f);
-    l->updateFromGrip(END_POINT,   (mx + half * ux), (my + half * uy), 0.0f, 0.0f);
+    const double px = l->x1 + t * dx, py = l->y1 + t * dy;
+    l->updateFromGrip(START_POINT, px - t * len * ux, py - t * len * uy, 0.0f, 0.0f);
+    l->updateFromGrip(END_POINT,   px + (1.0 - t) * len * ux, py + (1.0 - t) * len * uy, 0.0f, 0.0f);
     l->setupGPU();
 }
+static void rotateLineAboutMid(Line* l, double ux, double uy) { rotateLineAbout(l, ux, uy, 0.5); }
 
 // Tek çizgilik (Yatay/Dikey) kısıtı önce döndürüp sonra çözer; reddedilirse dönmeyi de
 // geri alır (solveAndCommitOrReject yalnızca KENDİ başlangıcına, yani döndürülmüş
@@ -247,11 +249,14 @@ static bool solvePairOrReject(ShapeBox* box, Shape* a, Shape* b, const std::stri
     return false;
 }
 
-static void rotateToParallel(Shape* moving, Shape* reference) {
+static void rotateToParallelAbout(Shape* moving, Shape* reference, double t) {
     auto* m = dynamic_cast<Line*>(moving);
     auto* r = dynamic_cast<Line*>(reference);
-    if (m && r) rotateLineAboutMid(m, (double)r->x2 - r->x1, (double)r->y2 - r->y1);
+    if (m && r) rotateLineAbout(m, (double)r->x2 - r->x1, (double)r->y2 - r->y1, t);
 }
+static void rotateToParallel(Shape* m, Shape* r)        { rotateToParallelAbout(m, r, 0.5); }
+static void rotateToParallelAtStart(Shape* m, Shape* r) { rotateToParallelAbout(m, r, 0.0); }
+static void rotateToParallelAtEnd(Shape* m, Shape* r)   { rotateToParallelAbout(m, r, 1.0); }
 
 bool GeometricConstraints::addParallel(ShapeBox* box, Shape* a, Shape* b) {
     if (!box || !dynamic_cast<Line*>(a) || !dynamic_cast<Line*>(b)) return false;
@@ -262,6 +267,15 @@ bool GeometricConstraints::addParallel(ShapeBox* box, Shape* a, Shape* b) {
     if (!solvePairOrReject(box, a, b,
             TR("Bu çizgiler paralel yapılamıyor; başka kısıtlamalarla çelişiyor. Kısıtlamalardan birini kaldırın.", "These lines cannot be made parallel; it conflicts with other constraints. Remove one of the constraints."),
             rotateToParallel)) {
+        // Ortadan döndürmek, eksene ya da başka şekle bağlı ucu yerinden kaldırır; çözücü onu geri getirirken serbest ucu
+        // yüzlerce birim fırlatıp kayma sınırına takılabiliyordu → mümkün paralel reddediliyordu (metamorfik tohum 236,
+        // 2026-12-24). Ret öncesi bir de BAĞLI uçlar sabit tutularak denenir; eskiden kabul edilen hiçbir sonuç değişmez.
+        const std::string warning = box->pendingConstraintWarning;
+        auto endBound = [&](ShapeType grip) { return box->findGroupFor(a, grip) >= 0 || box->findGroupFor(b, grip) >= 0; };
+        const bool ok = (endBound(START_POINT) && solvePairOrReject(box, a, b, warning, rotateToParallelAtStart)) ||
+                        (endBound(END_POINT) && solvePairOrReject(box, a, b, warning, rotateToParallelAtEnd));
+        box->pendingConstraintWarning = ok ? std::string() : warning;
+        if (ok) return true;
         box->geometricConstraints.pop_back();
         return false;
     }

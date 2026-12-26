@@ -639,6 +639,7 @@ void GLESRenderer::setMode(int mode, bool clearSelections) {
     if (mode != DRAW && currentMode == DRAW && drawingManager->placedPoints() > 0) drawingManager->abandonShape();
     currentMode = static_cast<DrawMode>(mode);
     pickAiming = false;
+    if (currentMode != DRAW) drawingManager->forgetDrawn();
     constraint_view::deleting = currentMode == DELETE_CONSTRAINT;
     if (box && clearSelections) box->clearAllSelections();
     intersectionShape1 = nullptr;
@@ -671,6 +672,7 @@ void GLESRenderer::setMode(int mode, bool clearSelections) {
     }
     pendingFixedPointShape  = nullptr;
     fixedPointAwaitingValue = false;
+    fixedPointIsDraft       = false;
     if (!fixedPointValueReady) {
         fixedPointApplyShape    = nullptr;
         fixedPointApplyGrip     = NONE;
@@ -923,6 +925,8 @@ double GLESRenderer::getPendingFixedPointDefaultY() {
 
 std::string GLESRenderer::getPendingFixedPointLabel() {
     SceneLock lock(sceneMutex());
+    if (fixedPointAwaitingValue && fixedPointIsDraft)
+        return drawingManager->firstPointIsCenter() ? TR("dairenin merkezi", "circle center") : TR("ilk nokta", "first point");
     if (!fixedPointAwaitingValue || !fixedPointApplyShape) return "";
     return ConstraintList::gripLabel(box, fixedPointApplyShape, (int)fixedPointApplyGrip);
 }
@@ -930,6 +934,11 @@ std::string GLESRenderer::getPendingFixedPointLabel() {
 void GLESRenderer::applyFixedPointValue(double x, double y) {
     SceneLock lock(sceneMutex());
     if (!fixedPointAwaitingValue) return;
+    if (fixedPointIsDraft) {
+        fixedPointIsDraft = fixedPointAwaitingValue = false;
+        drawingManager->fixFirstPoint(x, y);
+        return;
+    }
     fixedPointXToApply     = x;
     fixedPointYToApply     = y;
     fixedPointValueReady   = true;
@@ -939,6 +948,7 @@ void GLESRenderer::applyFixedPointValue(double x, double y) {
 void GLESRenderer::cancelFixedPointRequest() {
     SceneLock lock(sceneMutex());
     fixedPointAwaitingValue = false;
+    fixedPointIsDraft       = false;
     fixedPointApplyShape    = nullptr;
     fixedPointApplyGrip     = NONE;
 }
@@ -1107,6 +1117,96 @@ void GLESRenderer::beginDimensionEdit(int gcIndex) {
         }
     }
     dimensionAwaitingValue = true;
+}
+
+static int drawnSizeConstraint(ShapeBox* box, Shape* s) {
+    const auto type = dynamic_cast<Line*>(s) ? GC_LENGTH : GC_RADIUS;
+    for (int i = 0; i < (int)box->geometricConstraints.size(); ++i)
+        if (box->geometricConstraints[i].type == type && box->geometricConstraints[i].shape == s) return i;
+    return -1;
+}
+
+// Çizilmiş noktanın yeri elle yazılabilir mi: -1 başka bir şeye bağlı (uca / eksene / gövdeye yapıştı), 0 serbest, 1 yeri verilmiş.
+static int drawnPointState(ShapeBox* box, Shape* point, ShapeType& grip) {
+    std::vector<BasicShape*> pts, bodies;
+    point->getSubShapes(pts, bodies);
+    const auto& subs = pts.empty() ? bodies : pts;
+    if (subs.empty() || !subs[0]) return -1;
+    grip = subs[0]->shape_type;
+    if (box->findGroupFor(point, grip) >= 0) return -1;
+    int state = 0;
+    for (const auto& gc : box->geometricConstraints) {
+        if (gc.shape != point && gc.shapeB != point) continue;
+        if (gc.type != GC_FIXED_POINT) return -1;
+        state = 1;
+    }
+    return state;
+}
+
+void GLESRenderer::getDrawnSizes(double* out) {
+    SceneLock lock(sceneMutex());
+    std::fill(out, out + 5, 0.0);
+    if (currentMode == DRAW && drawingManager->firstPointPlaced()) {
+        if (!drawingManager->firstPointFree()) return;
+        const glm::dvec2 p = drawingManager->firstPoint();
+        out[0] = 4.0; out[1] = p.x; out[3] = p.y;
+        out[2] = out[4] = drawingManager->firstPointFixed() ? 1.0 : 0.0;
+        return;
+    }
+    const auto& parts = drawingManager->drawnParts();
+    if (!box || currentMode != DRAW || parts.empty() || parts.size() > 2) return;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        if (std::find(box->shapes.begin(), box->shapes.end(), parts[i]) == box->shapes.end()) { std::fill(out, out + 5, 0.0); return; }
+        if (auto* point = dynamic_cast<Point*>(parts[i])) {
+            ShapeType grip;
+            const int state = drawnPointState(box, point, grip);
+            if (state < 0) return;
+            out[0] = 4.0; out[1] = point->x; out[3] = point->y; out[2] = out[4] = state;
+            return;
+        }
+        if (auto* line = dynamic_cast<Line*>(parts[i])) out[1 + 2 * i] = std::hypot(line->x2 - line->x1, line->y2 - line->y1);
+        else if (auto* ring = dynamic_cast<Ring*>(parts[i])) out[1 + 2 * i] = ring->radius;
+        out[2 + 2 * i] = drawnSizeConstraint(box, parts[i]) >= 0 ? 1.0 : 0.0;
+    }
+    out[0] = parts.size() == 2 ? 3.0 : dynamic_cast<Ring*>(parts[0]) ? 2.0 : 1.0;
+}
+
+int GLESRenderer::drawnShapeIndex(int part) {
+    SceneLock lock(sceneMutex());
+    double sizes[5];
+    getDrawnSizes(sizes);
+    const auto& parts = drawingManager->drawnParts();
+    if (sizes[0] < 1.0 || drawingManager->firstPointPlaced() || part < 0 || part >= (int)parts.size()) return -1;
+    return (int)(std::find(box->shapes.begin(), box->shapes.end(), parts[(size_t)part]) - box->shapes.begin());
+}
+
+void GLESRenderer::beginSizeOf(int shapeIndex) {
+    SceneLock lock(sceneMutex());
+    if (!box || shapeIndex < 0 || shapeIndex >= (int)box->shapes.size() || dimensionAwaitingValue || dimensionValueReady) return;
+    Shape* s = box->shapes[(size_t)shapeIndex];
+    if (auto* point = dynamic_cast<Point*>(s)) {       // Sabit Nokta aracıyla aynı diyalog ve uygulama yolu
+        ShapeType grip;
+        if (drawnPointState(box, s, grip) < 0 || fixedPointAwaitingValue || fixedPointValueReady) return;
+        fixedPointApplyShape = s; fixedPointApplyGrip = grip;
+        fixedPointDefaultX = point->x; fixedPointDefaultY = point->y;
+        fixedPointAwaitingValue = true;
+        return;
+    }
+    const bool line = dynamic_cast<Line*>(s) != nullptr;
+    if (!line && !dynamic_cast<Ring*>(s)) return;
+    const int given = drawnSizeConstraint(box, s);
+    if (given >= 0) { beginDimensionEdit(given); return; }
+    pendingDimensionShape = s;       // diyalog isteğini render() kurar (Ölçüler araçlarıyla aynı yol)
+    pendingDimensionType  = line ? GC_LENGTH : GC_RADIUS;
+    pendingDimensionGrip  = NONE;
+}
+
+void GLESRenderer::beginFirstPoint() {
+    SceneLock lock(sceneMutex());
+    if (currentMode != DRAW || !drawingManager->firstPointFree() || fixedPointAwaitingValue || fixedPointValueReady) return;
+    const glm::dvec2 p = drawingManager->firstPoint();
+    fixedPointDefaultX = p.x; fixedPointDefaultY = p.y;
+    fixedPointIsDraft = fixedPointAwaitingValue = true;
 }
 
 void GLESRenderer::render() {

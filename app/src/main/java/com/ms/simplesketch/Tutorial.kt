@@ -83,7 +83,11 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         /** Rehber sürerken (hedef olmadıkça) kapalı duracak bütün düğmeler. */
         val allButtons: List<View>
         fun worldToScreen(x: Double, y: Double): PointF?
+        fun gridCorner(p: PointF): PointF?
         fun exitTool()
+        /** Çizilen şeklin ölçü şeridi ([DrawnSizeBar]); Ayarlar'da kapalı olsa da kart açabilir. */
+        fun allowSizeBar(on: Boolean)
+        fun sizeField(index: Int): View?
         fun finishTutorial()
     }
 
@@ -131,7 +135,8 @@ internal abstract class Tutorial(protected val host: Host, private val stepCount
         val top = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
         stepText.apply { textSize = 13f; setTextColor(ctx.getColor(R.color.sketch_text_muted)) }
         skip.apply {
-            setText(R.string.tutorial_skip)
+            // Zorunlu rehberde "Atla" yanıltır: yalnız karşılama ekranına dönülür.
+            setText(if (WelcomeActivity.mustFinish(ctx)) R.string.action_close else R.string.tutorial_skip)
             textSize = 15f
             gravity = Gravity.CENTER
             minHeight = (48 * dp).toInt(); minWidth = (56 * dp).toInt()
@@ -357,7 +362,11 @@ internal class TutorialOverlay(context: Context) : View(context) {
             getLocationInWindow(mine); v.getLocationInWindow(theirs)
             val cx = theirs[0] - mine[0] + v.width / 2f
             val cy = theirs[1] - mine[1] + v.height / 2f
-            canvas.drawCircle(cx, cy, (22 + 5 * pulse) * dp, ring)
+            if (v is ViewGroup) {       // ölçü şeridinin alanı: halka sayının üstünden geçmesin, kutuyu sarsın
+                val grow = 3 * pulse * dp
+                box.set(cx - v.width / 2f - grow, cy - v.height / 2f - grow, cx + v.width / 2f + grow, cy + v.height / 2f + grow)
+                canvas.drawRoundRect(box, 18 * dp, 18 * dp, ring)
+            } else canvas.drawCircle(cx, cy, (22 + 5 * pulse) * dp, ring)
         }
         point?.let { p ->
             canvas.drawCircle(p.x, p.y, (24 + 5 * pulse) * dp, ring)

@@ -21,6 +21,7 @@ void DrawingManager::setDrawShape(DrawShape shape) {
         activeTool->cancel();
     }
     currentDrawShape = shape;
+    forgetDrawn();
     switch (shape) {
         case SHAPE_POINT:
             activeTool = &pointTool;
@@ -92,7 +93,7 @@ void DrawingManager::handleDrawTouch(int action, float worldX, float worldY,
     const bool hadPending = activeTool && activeTool->hasPendingCreate();
     const bool wasContinuing = activeTool && activeTool->continuesGesture();
     if (action == ACTION_DOWN && currentDrawShape != SHAPE_POLYLINE && !wasContinuing) {
-        committedSnaps.clear(); committedOrtho = false;
+        committedSnaps.clear(); committedOrtho = false; firstFix = FirstFix();
     }
 
     if (activeTool != nullptr) {
@@ -115,10 +116,10 @@ void DrawingManager::handleDrawTouch(int action, float worldX, float worldY,
     if (activeTool != nullptr) {
         const bool newPending = activeTool->hasPendingCreate() && (!hadPending || (wasContinuing && !activeTool->continuesGesture()));
         if (action == ACTION_UP && newPending) {
-            pendingSnaps = std::move(committedSnaps); pendingOrtho = committedOrtho;
-            committedSnaps.clear(); committedOrtho = false;
+            pendingSnaps = std::move(committedSnaps); pendingOrtho = committedOrtho; pendingFix = firstFix;
+            committedSnaps.clear(); committedOrtho = false; firstFix = FirstFix();
         } else if (!activeTool->hasPendingCreate()) {
-            pendingSnaps.clear(); pendingOrtho = false;
+            pendingSnaps.clear(); pendingOrtho = false; pendingFix = FirstFix();
         }
     }
 }
@@ -191,6 +192,27 @@ void DrawingManager::aim(int phase, float worldX, float worldY, float thickness,
     lastSnapResult.type = SnapManager::SNAP_NONE;
 }
 
+void DrawingManager::fixFirstPoint(double x, double y) {
+    if (!firstPointFree()) return;
+    activeTool->movePlaced(x, y);
+    firstFix = {true, x, y};
+}
+
+// Yeni şeklin ilk noktasındaki uç (çizgi başı, daire merkezi, dikdörtgenin o köşesi) yazılan koordinata sabitlenir.
+void DrawingManager::applyFirstFix(size_t firstNew) {
+    for (size_t i = firstNew; i < box->shapes.size(); ++i) {
+        std::vector<BasicShape*> pts, bodies;
+        box->shapes[i]->getSubShapes(pts, bodies);
+        for (BasicShape* p : pts) {
+            double x, y;
+            if (!p || !box->getGripPosition(box->shapes[i], p->shape_type, x, y) ||
+                std::hypot(x - pendingFix.x, y - pendingFix.y) > 1e-6) continue;
+            if (box->addFixedPoint(box->shapes[i], p->shape_type, pendingFix.x, pendingFix.y)) { box->reloadGPU(); box->pushState(); }
+            return;
+        }
+    }
+}
+
 void DrawingManager::commitSnap(const SnapManager::SnapResult& r) {
     ShapeRepository::SnapTarget t;
     t.x = r.x; t.y = r.y;
@@ -251,6 +273,7 @@ void DrawingManager::onSceneReplaced() {
     IDrawTool* tools[] = {&pointTool, &lineTool, &arcTool, &ringTool,
                           &rectTool, &polylineTool, &polygonTool, &ellipseTool};
     for (IDrawTool* t : tools) t->onSceneReplaced();
+    forgetDrawn();
     lastSnapResult.type = SnapManager::SNAP_NONE;
     aiming = aimFlow = false;
     clearSnapState(); snapRefs.clear(); snapGrips.clear();
@@ -363,13 +386,18 @@ void DrawingManager::drawPreview(GLuint shaderProgram) {
             HistoryBatch batch(box->history);
             activeTool->drawPreview(shaderProgram, box);
             if (box->shapes.size() > before) {
+                drawn.clear();
+                if (currentDrawShape == SHAPE_POINT || currentDrawShape == SHAPE_LINE || currentDrawShape == SHAPE_RING) drawn = {box->shapes[before]};
+                else if (currentDrawShape == SHAPE_RECT && box->shapes.size() >= before + 4)
+                    drawn = {box->shapes[before + 2], box->shapes[before + 3]};     // create_rect sırası: üst, sağ, alt, sol
                 if (constructionMode)
                     for (size_t i = before; i < box->shapes.size(); ++i) box->shapes[i]->isConstruction = true;
+                if (pendingFix.on) applyFirstFix(before);
                 if (!pendingSnaps.empty() || pendingOrtho)
                     if (ShapeRepository::applySnapConstraints(box, before, pendingSnaps, pendingOrtho) > 0) box->reloadGPU();
-                pendingSnaps.clear(); pendingOrtho = false;
+                pendingSnaps.clear(); pendingOrtho = false; pendingFix = FirstFix();
             } else if (!activeTool->hasPendingCreate()) {
-                pendingSnaps.clear(); pendingOrtho = false;   // oluşturma reddedildi (ör. sıfır boylu yay)
+                pendingSnaps.clear(); pendingOrtho = false; pendingFix = FirstFix();   // oluşturma reddedildi (ör. sıfır boylu yay)
             }
         }
         if (box->history.suppressedPushes != pushed0) box->pushState();

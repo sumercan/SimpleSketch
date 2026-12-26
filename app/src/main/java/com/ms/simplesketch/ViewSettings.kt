@@ -8,6 +8,7 @@ object ViewSettings {
     private const val KEY_RULER = "ruler_enabled"
     private const val KEY_GRID = "grid_enabled"
     private const val KEY_FINGER = "finger_mode"
+    private const val KEY_SIZE_BAR = "size_bar"
     private const val KEY_CONSTRAINTS = "constraint_view"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -22,6 +23,10 @@ object ViewSettings {
     /** Parmak modu ([FingerAim]); false = kalem modu: çizim ucun değdiği yerden, bas-sürükle-kaldır. */
     fun fingerMode(context: Context) = prefs(context).getBoolean(KEY_FINGER, true)
     fun setFingerMode(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_FINGER, on).apply()
+
+    /** Çizerken ölçü ver ([DrawnSizeBar]); varsayılan açık (kullanıcı kararı 2026-12-26). */
+    fun sizeBar(context: Context) = prefs(context).getBoolean(KEY_SIZE_BAR, true)
+    fun setSizeBar(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_SIZE_BAR, on).apply()
 
     /** Kısıt ve ölçülerin AÇILIŞTAKİ görünümü; çizerken düğmeyle değiştirmek bunu değiştirmez. */
     internal fun constraintView(context: Context) =
